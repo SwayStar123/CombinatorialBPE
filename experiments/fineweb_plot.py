@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import sys
+import textwrap
 
 import matplotlib
 import numpy as np
@@ -32,12 +33,15 @@ STYLE = {  # name prefix -> label, colour
 }
 
 
+MAIN = {"bpe", "superbpe_f0.9", "cbpe", "supercbpe_f0.9"}
+
+
 def style(name):
     base = name.split("_f")[0]
     lab, col = STYLE[base]
     if "_f" in name and base != "cbpe":
         f = float(name.split("_f")[1])
-        lab += " (casing only)" if f == 1.0 and base == "supercbpe" else f" (t = {f:.0%} of V)"
+        lab += " (casing only, no cross-word)" if f == 1.0 and base == "supercbpe" else f" (t = {f:.0%} of V)"
     return lab, col
 
 
@@ -93,37 +97,46 @@ def main():
 
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10.5, "axes.edgecolor": INK3,
                          "axes.labelcolor": INK2, "xtick.color": INK2, "ytick.color": INK2})
-    fig, (ax, bx) = plt.subplots(1, 2, figsize=(13.5, 5.6), gridspec_kw={"width_ratios": [1.25, 1]})
+    fig = plt.figure(figsize=(14, 10.2))
+    gs = fig.add_gridspec(2, 2, height_ratios=[1.15, 1], hspace=0.32, wspace=0.2)
+    ax, bx, cx = fig.add_subplot(gs[0, :]), fig.add_subplot(gs[1, 0]), fig.add_subplot(gs[1, 1])
+    main = [n for n in order if n in MAIN]
     vmin = min(c[0].min() for c in curves.values())
     vmax = max(c[0].max() for c in curves.values())
-    grid = np.exp(np.linspace(np.log(vmin), np.log(vmax * 4), 300))
-    for name in order:
+    grid = np.exp(np.linspace(np.log(vmin), np.log(vmax * 2), 300))
+    ticks = [v for v in (2 ** k for k in range(10, 22)) if vmin * 0.9 <= v <= vmax * 2.1]
+
+    def xfmt(axis, ts):
+        axis.set_xscale("log", base=2)
+        axis.xaxis.set_major_locator(FixedLocator(ts))
+        axis.xaxis.set_minor_locator(NullLocator())
+        axis.set_xticklabels([f"{v // 1024}k" if v < 2 ** 20 else f"{v // 2 ** 20}M" for v in ts])
+        axis.grid(True, color=GRID, lw=0.8)
+        axis.set_axisbelow(True)
+        for sp in ("top", "right"):
+            axis.spines[sp].set_visible(False)
+
+    for name in main:
         lab, col = style(name)
         Vs, rho = curves[name]
-        dashed = name.endswith("f1.0")
-        ax.plot(Vs, rho, "o" + ("--" if dashed else "-"), color=col, lw=2, ms=5, label=lab, zorder=3,
-                mfc="white" if dashed else col)
+        ax.plot(Vs, rho, "o-", color=col, lw=2.2, ms=5.5, label=lab, zorder=3)
+        for V, r in zip(Vs, rho):
+            if V in (8192, 65536, 524288) or V == Vs.max():
+                ax.annotate(f"{r:.2f}", (V, r), xytext=(0, 7), textcoords="offset points", ha="center",
+                            fontsize=8.5, color=col)
         if name in fits:
             p = fits[name]
-            ax.plot(grid, model(grid, p["rho_inf"], p["c"], p["kappa"], p["v_s"], p["V0"]), ":", color=col, lw=1.2)
-            if not dashed:
-                ax.annotate(f"ρ∞ = {p['rho_inf']:.2f}", (grid[-1], p["rho_inf"]), xytext=(4, 0),
-                            textcoords="offset points", color=col, fontsize=9, va="center")
-                ax.axhline(p["rho_inf"], color=col, lw=0.6, alpha=0.35, zorder=1)
-    ax.set_xscale("log", base=2)
-    ticks = [v for v in (2 ** k for k in range(10, 22)) if vmin * 0.9 <= v <= vmax * 4.1]
-    ax.xaxis.set_major_locator(FixedLocator(ticks))
-    ax.xaxis.set_minor_locator(NullLocator())
-    ax.set_xticklabels([f"{v // 1024}k" if v < 2 ** 20 else f"{v // 2 ** 20}M" for v in ticks])
-    ax.set_xlabel("vocabulary size V (embedding rows, incl. EOS; log scale)")
-    ax.set_ylabel("bytes per token on held-out FineWeb-Edu (higher = fewer tokens)")
-    ax.grid(True, color=GRID, lw=0.8)
-    ax.set_axisbelow(True)
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
-    ax.set_title("A   Compression vs vocabulary size (dotted: fitted ρ(V))", loc="left", fontsize=12, color=INK,
-                 fontweight="bold")
-    ax.legend(frameon=False, loc="lower right", fontsize=9.5)
+            ax.plot(grid, model(grid, p["rho_inf"], p["c"], p["kappa"], p["v_s"], p["V0"]), ":", color=col, lw=1.3)
+            txt = f"ρ∞ = {p['rho_inf']:.2f}, κ = {p['kappa']:.2f}"
+            ax.annotate(txt, (grid[-1], model(grid[-1], p["rho_inf"], p["c"], p["kappa"], p["v_s"], p["V0"])),
+                        xytext=(5, 0), textcoords="offset points", color=col, fontsize=9, va="center")
+    xfmt(ax, ticks)
+    ax.set_xlim(vmin * 0.85, vmax * 2 * 1.9)
+    ax.set_xlabel("vocabulary size V (embedding rows incl. EOS, log scale)")
+    ax.set_ylabel("bytes per token, held-out FineWeb-Edu")
+    ax.set_title("A   Bytes per token vs vocabulary size (dotted: fit ρ(V) = ρ∞ − c·(V − V0 + vs)^−κ)", loc="left",
+                 fontsize=12, color=INK, fontweight="bold")
+    ax.legend(frameon=False, loc="upper left", fontsize=10)
 
     # B: rows needed to match standard BPE's compression
     bVs, brho = curves["bpe"]
@@ -131,7 +144,6 @@ def main():
     for name in order:
         if name == "bpe":
             continue
-        lab, col = style(name)
         Vs, rho = curves[name]
         xs, ys = [], []
         for V, r in zip(bVs, brho):
@@ -140,40 +152,58 @@ def main():
                 xs.append(V)
                 ys.append(V / need)
         out_ratio[name] = dict(zip(map(int, xs), ys))
-        if xs:
-            dashed = name.endswith("f1.0")
-            bx.plot(xs, ys, "o" + ("--" if dashed else "-"), color=col, lw=2, ms=5, label=lab,
-                    mfc="white" if dashed else col)
-            if not dashed:
-                bx.annotate(f"{ys[-1]:.0f}×" if ys[-1] >= 10 else f"{ys[-1]:.1f}×", (xs[-1], ys[-1]),
-                            xytext=(6, 0), textcoords="offset points", color=col, fontsize=9.5, va="center",
-                            fontweight="bold")
+        if xs and name in MAIN:
+            lab, col = style(name)
+            bx.plot(xs, ys, "o-", color=col, lw=2, ms=5, label=lab)
+            for x, y in zip(xs, ys):
+                if x in (65536, xs[-1]):
+                    bx.annotate(f"{y:.0f}×" if y >= 10 else f"{y:.1f}×", (x, y), xytext=(0, 7),
+                                textcoords="offset points", ha="center", color=col, fontsize=9, fontweight="bold")
     bx.axhline(1, color=INK3, lw=1)
-    bx.set_xscale("log", base=2)
+    xfmt(bx, [t for t in ticks if bVs.min() <= t <= bVs.max()])
     bx.set_yscale("log", base=2)
-    bx.xaxis.set_major_locator(FixedLocator([t for t in ticks if t <= bVs.max()]))
-    bx.xaxis.set_minor_locator(NullLocator())
-    bx.set_xticklabels([f"{v // 1024}k" for v in ticks if v <= bVs.max()])
-    yt = [1, 2, 4, 8, 16, 32, 64, 128]
+    yt = [1, 2, 4, 8, 16, 32, 64, 128, 256]
+    top = max((max(v.values()) for v in out_ratio.values() if v), default=4) * 1.6
+    yt = [y for y in yt if y <= top]
     bx.yaxis.set_major_locator(FixedLocator(yt))
     bx.yaxis.set_minor_locator(NullLocator())
     bx.set_yticklabels([f"{y}×" for y in yt])
-    bx.set_ylim(0.8, max(4, max((max(v.values()) for v in out_ratio.values() if v), default=4) * 1.5))
+    bx.set_ylim(0.8, top)
     bx.set_xlabel("standard BPE vocabulary size")
     bx.set_ylabel("× fewer rows for the same bytes per token")
-    bx.grid(True, color=GRID, lw=0.8)
-    bx.set_axisbelow(True)
-    for s in ("top", "right"):
-        bx.spines[s].set_visible(False)
     bx.set_title("B   Rows needed to match standard BPE", loc="left", fontsize=12, color=INK, fontweight="bold")
+
+    # C: gain over standard BPE at the same V, all variants
+    bmap = dict(zip(bVs, brho))
+    for name in order:
+        if name == "bpe":
+            continue
+        lab, col = style(name)
+        Vs, rho = curves[name]
+        g = [(V, 100 * (r / bmap[V] - 1)) for V, r in zip(Vs, rho) if V in bmap]
+        if not g:
+            continue
+        ls = "-" if name in MAIN else ("--" if name.endswith("f0.5") else ":")
+        cx.plot([x for x, _ in g], [y for _, y in g], "o" + ls, color=col, lw=2 if name in MAIN else 1.6, ms=4.5,
+                label=lab, mfc=col if name in MAIN else "white")
+    cx.axhline(0, color=INK3, lw=1)
+    xfmt(cx, [t for t in ticks if t <= bVs.max()])
+    cx.set_xlabel("vocabulary size V")
+    cx.set_ylabel("% more bytes per token than standard BPE")
+    cx.set_title("C   Gain over standard BPE at the same V", loc="left", fontsize=12, color=INK, fontweight="bold")
+    cx.legend(frameon=False, fontsize=8.5, loc="upper left", bbox_to_anchor=(1.0, 1.0))
+
     docs = next(iter(next(iter(res.values())).values()))
-    fig.suptitle("Bytes per token vs vocabulary size on FineWeb-Edu (sample/10BT)", x=0.015, ha="left",
-                 fontsize=14.5, fontweight="bold", color=INK, y=0.995)
-    fig.text(0.015, 0.012, f"Tokenizers trained on the first 2B characters of sample/10BT; evaluated on the first "
-             f"{docs['docs']:,} documents of the last shard ({docs['bytes']:,} bytes, one EOS token per document). "
-             "Super variants switch to cross-word merges at t = 90% of V. Ratios in B interpolate between measured sizes.",
-             fontsize=8.5, color=INK2)
-    fig.tight_layout(rect=(0, 0.03, 1, 0.96))
+    fig.suptitle("Vocabulary scaling on FineWeb-Edu: BPE, SuperBPE, Combinatorial BPE, Super Combinatorial BPE",
+                 x=0.012, ha="left", fontsize=14, fontweight="bold", color=INK, y=0.985)
+    fig.text(0.012, 0.008, textwrap.fill(
+             f"Trained on the first 2B characters of sample/10BT (all but the last shard); evaluated on the first "
+             f"{docs['docs']:,} documents of the last shard ({docs['bytes']:,} bytes) with one EOS token per document. "
+             "V counts every embedding row (Combinatorial: variations + prefixes + cores + suffixes) plus EOS. "
+             "Super variants learn cross-word merges after t = f·V rows (f = 0.9 unless noted); the casing-only "
+             "variant has stored spellings and Title but no cross-word merges. B interpolates between measured sizes.", 215),
+             fontsize=8.5, color=INK2, va="bottom")
+    fig.subplots_adjust(left=0.06, right=0.84, top=0.93, bottom=0.115)
     for ext in ("svg", "png"):
         fig.savefig(os.path.join(ROOT, "figures", f"{a.out}.{ext}"), dpi=160)
     json.dump({"fits": fits, "rows_ratio_vs_bpe": out_ratio},
