@@ -414,6 +414,7 @@ class SuperCombinatorialBPE:
         with open(path, "w", encoding="utf-8") as f:
             json.dump({"type": "super_combinatorial", "transition": self.transition, "prefixes": self.prefixes,
                        "suffixes": self.suffixes, "spelling": self.spelling, "rules": list(self.rules),
+                       "train_stats": getattr(self, "train_stats", None),
                        **self.stage1.to_dict(),
                        "merges2": self.merges2}, f, ensure_ascii=False)
 

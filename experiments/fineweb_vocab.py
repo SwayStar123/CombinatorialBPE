@@ -235,6 +235,8 @@ def train_supercbpe(tag, sizes, f, rules=()):
             if s != folded:
                 spelling[cid] = s
         tok = SuperCombinatorialBPE(core1, m2, prefixes, suffixes, spelling, T, rules)
+        tok.train_stats = {**CombinatorialBPE.split_stats(p_cand, s_cand, n_p, n_s, p1[0], core1),
+                           "stage2_merges": len(m2), "last_stage2_merge_count": m2[-1][3] if m2 else None}
         check_size(tok, V)
         tok.save(out)
         for p in (tmp, out + ".extra.str", out + ".stage2.json"):

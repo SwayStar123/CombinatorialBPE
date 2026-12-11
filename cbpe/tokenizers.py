@@ -446,8 +446,26 @@ class CombinatorialBPE:
                                                fold_case, fold_han)
         core_size = vocab_size - n_var - len(prefixes) - len(suffixes)
         core = CharBPE.train(corpus, core_size, min_char_freq, verbose)
-        return CombinatorialBPE(core, prefixes, suffixes, fold_case, punct_to_next, fold_han, split_camel,
-                                lps, lss)
+        tok = CombinatorialBPE(core, prefixes, suffixes, fold_case, punct_to_next, fold_han, split_camel,
+                               lps, lss)
+        tok.train_stats = CombinatorialBPE.split_stats(p_cand, s_cand, len(prefixes) - 1, len(suffixes) - 1,
+                                                       pass1[0] if pass1 else None, core)
+        return tok
+
+    @staticmethod
+    def split_stats(p_cand, s_cand, n_prefix, n_suffix, pass1_merge_counts, core):
+        """what the affix / core split was based on, saved with the tokenizer: training frequency of
+        every kept affix, how many candidates there were (the cap binds when all are kept), and the
+        training count of the last core merge (the rarest core the budget bought)"""
+        mc = getattr(core, "merge_counts", None) or []
+        return {"prefix_train_counts": [c for _, c in p_cand[:n_prefix]],
+                "suffix_train_counts": [c for _, c in s_cand[:n_suffix]],
+                "prefix_candidates": len(p_cand), "suffix_candidates": len(s_cand),
+                "affix_cap_binding": n_prefix == len(p_cand) or n_suffix == len(s_cand),
+                "core_merges": len(mc), "last_core_merge_count": mc[-1] if mc else None,
+                "pass1_merge_count_at_split": (pass1_merge_counts[len(mc) - 1]
+                                               if pass1_merge_counts and 0 < len(mc) <= len(pass1_merge_counts)
+                                               else None)}
 
     # ------------------------------------------------------------------- io
     def save(self, path):
@@ -455,7 +473,7 @@ class CombinatorialBPE:
             json.dump({"type": "combinatorial", "prefixes": self.prefixes, "suffixes": self.suffixes,
                        "fold_case": self.fold_case, "punct_to_next": self.punct_to_next, "fold_han": self.fold_han,
                        "split_camel": self.split_camel, "letter_prefixes": self.letter_prefixes,
-                       "letter_suffixes": self.letter_suffixes,
+                       "letter_suffixes": self.letter_suffixes, "train_stats": getattr(self, "train_stats", None),
                        **self.core.to_dict()}, f, ensure_ascii=False)
 
 
