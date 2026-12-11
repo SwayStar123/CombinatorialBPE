@@ -93,7 +93,7 @@ def main():
     for m in ("superbpe", "supercbpe"):
         if f"{m}_f0.9_digits" in res:
             res[f"{m}_f0.9"] = res[f"{m}_f0.9_digits"]
-    res = {k: v for k, v in res.items() if not k.endswith("_f1.0") and k.count("_") < 2}
+    res = {k: v for k, v in res.items() if not k.endswith("_f1.0") and k.count("_") < 2 and "cap2000" not in k}
     order = sorted(res, key=lambda n: list(STYLE).index(n.split("_f")[0]) + (0.5 if n.endswith("f1.0") else 0))
     fits, curves = {}, {}
     for name in order:
