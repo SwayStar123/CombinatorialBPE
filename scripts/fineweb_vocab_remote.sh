@@ -25,6 +25,9 @@ if [ ! -f data/fineweb/val.json ]; then
 fi
 log "count"
 python experiments/fineweb_vocab.py count --tag full --text data/fineweb/train.txt 2>&1 | grep -v "^  "
+case "${VARIANTS:-}" in *digits*)  # digits join phrases: separate chunk / phrase counts
+  python experiments/fineweb_vocab.py count --tag full --text data/fineweb/train.txt --rules digits 2>&1 | grep -v "^  ";;
+esac
 log "bpe, restricted cbpe, shared pass 1"
 python experiments/fineweb_vocab.py pass1 --tag full --sizes $GRID --vmax $VMAX
 if [ -n "${VARIANTS:-}" ]; then BASE=bpe; else BASE=bpe,cbpe; fi

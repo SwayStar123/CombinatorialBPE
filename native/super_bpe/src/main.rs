@@ -232,6 +232,10 @@ fn gap_ok(g: &str) -> bool {
 }
 
 fn count(mode: &str, text_path: &str, out: &str) {
+    // SUPER_RULES digits: number pretokens / digit words join chunks / phrases like words
+    // (cbpe: a digit word next to a letter word needs no gap, as in "3D", "19th")
+    let digits = std::env::var("SUPER_RULES").unwrap_or_default().split(',').any(|x| x == "digits");
+    eprintln!("count {mode}: digits join phrases: {digits}");
     let text: &'static str = Box::leak(String::from_utf8(read_all(text_path)).unwrap().into_boxed_str());
     let t0 = std::time::Instant::now();
     let mut chunks: FMap<Vec<u32>, u64> = FMap::default();
@@ -241,7 +245,12 @@ fn count(mode: &str, text_path: &str, out: &str) {
             r"'s|'t|'re|'ve|'m|'ll|'d| ?[\p{L}\p{M}]+| ?\p{N}+| ?[^\s\p{L}\p{M}\p{N}]+|\s+(?!\S)|\s+",
         )
         .unwrap();
-        let join_re = regex::Regex::new(r"^(?: ?(?:[\p{L}\p{M}]+|[^\s\p{L}\p{M}\p{N}])|'(?:s|t|re|ve|m|ll|d))$").unwrap();
+        let join_re = regex::Regex::new(if digits {
+            r"^(?: ?(?:[\p{L}\p{M}]+|\p{N}+|[^\s\p{L}\p{M}\p{N}])|'(?:s|t|re|ve|m|ll|d))$"
+        } else {
+            r"^(?: ?(?:[\p{L}\p{M}]+|[^\s\p{L}\p{M}\p{N}])|'(?:s|t|re|ve|m|ll|d))$"
+        })
+        .unwrap();
         let mut words = Interner::new();
         let mut joinable: Vec<bool> = Vec::new();
         let mut prev_join = false;
@@ -292,12 +301,12 @@ fn count(mode: &str, text_path: &str, out: &str) {
             *pre.entry(p).or_insert(0) += 1;
             *suf.entry(s).or_insert(0) += 1;
             let wid = words.add(w);
-            let letter = !w.chars().next().unwrap().is_numeric();
+            let letter = digits || !w.chars().next().unwrap().is_numeric();
             if letter {
                 g.clear();
                 g.push_str(prev_suf);
                 g.push_str(p);
-                if prev_letter && !cur.is_empty() && gap_ok(&g) {
+                if prev_letter && !cur.is_empty() && (gap_ok(&g) || (digits && g.is_empty())) {
                     let ng = gaps.len() as u32;
                     let e = gaps.entry(g.clone()).or_insert((ng, 0));
                     e.1 += 1;

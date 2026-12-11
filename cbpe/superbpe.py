@@ -32,6 +32,8 @@ from .bpe import N_BYTES, CharBPE
 from .tokenizers import GPT2_PAT, fold_char, longest_prefix_in, longest_suffix_in, unit_parts
 
 JOINABLE = regex.compile(r"^(?: ?(?:[\p{L}\p{M}]+|[^\s\p{L}\p{M}\p{N}])|'(?:s|t|re|ve|m|ll|d))$")
+# rule "digits": number pretokens join chunks too
+JOINABLE_DIGITS = regex.compile(r"^(?: ?(?:[\p{L}\p{M}]+|\p{N}+|[^\s\p{L}\p{M}\p{N}])|'(?:s|t|re|ve|m|ll|d))$")
 PUNCT = regex.compile(r"^[^\s\p{L}\p{M}\p{N}]$")
 
 
@@ -60,7 +62,9 @@ def split_gap(g: str) -> tuple[str, str]:
 
 
 START, END = 1, 2  # flags: this symbol starts / ends at a word (pretoken / unit) boundary
-RULES = ("cap4", "colon", "whole")  # see native/super_bpe Rules; only "whole" matters when encoding
+# see native/super_bpe: cap4 / colon / whole restrict stage-2 merges ("whole" also when encoding);
+# digits lets digit words join phrases (counting and encoding)
+RULES = ("cap4", "colon", "whole", "digits")
 
 
 def word_flags(n: int) -> list:
@@ -114,6 +118,7 @@ class SuperBPE:
     def __init__(self, stage1: CharBPE, merges2: list, transition: int, rules=()):
         self.rules = tuple(rules)
         self.whole = "whole" in self.rules
+        self.joinable = JOINABLE_DIGITS if "digits" in self.rules else JOINABLE
         self.stage1 = stage1
         self.merges2 = [(a, None if g is None else g, b, c) for a, g, b, c in merges2]
         self.transition = transition
@@ -132,7 +137,7 @@ class SuperBPE:
     def chunks(self, text):
         cur, prev_j = [], False
         for w in GPT2_PAT.findall(text):
-            j = bool(JOINABLE.match(w))
+            j = bool(self.joinable.match(w))
             if not (j and prev_j and cur):
                 if cur:
                     yield cur
@@ -235,6 +240,7 @@ class SuperCombinatorialBPE:
                  rules=()):
         self.rules = tuple(rules)
         self.whole = "whole" in self.rules
+        self.digits = "digits" in self.rules
         assert prefixes[0] == "" and suffixes[0] == ""
         self.stage1 = stage1
         self.merges2 = [(a, g, b, c) for a, g, b, c in merges2]
@@ -325,10 +331,9 @@ class SuperCombinatorialBPE:
         c = self._cache.get(key)
         if c is not None:
             return c
-        letter = not units[0][1][0].isnumeric()
         syms = []
         for k, (pre, w, suf) in enumerate(units):
-            ws = self._word_syms(w, letter)
+            ws = self._word_syms(w, not w[0].isnumeric())
             if k:
                 ws[0][2] = units[k - 1][2] + pre
             syms.extend(ws)
@@ -371,8 +376,9 @@ class SuperCombinatorialBPE:
                 yield pre
                 prev_letter = False
                 continue
-            letter = not w[0].isnumeric()
-            if letter and prev_letter and cur and gap_ok(cur[-1][2] + pre):
+            letter = self.digits or not w[0].isnumeric()
+            g = cur[-1][2] + pre if cur else None
+            if letter and prev_letter and cur and (gap_ok(g) or (self.digits and g == "")):
                 cur.append((pre, w, suf))
             else:
                 if cur:

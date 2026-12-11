@@ -84,8 +84,9 @@ def tokdir(tag):
     return d
 
 
-def cnt(tag, mode):
-    return os.path.join(DATA, "counts", f"{tag}_{mode}")
+def cnt(tag, mode, rules=()):
+    """count files; rule "digits" changes the chunks / phrases (digits join them), so it has its own"""
+    return os.path.join(DATA, "counts", f"{tag}_{mode}" + ("_digits" if "digits" in rules else ""))
 
 
 def train_bpe(tag, sizes):
@@ -134,7 +135,7 @@ def train_superbpe(tag, sizes, f, rules=()):
         s1 = bpe_at(bpe_max, T).bpe
         tmp = out + ".stage1.json"
         stage1_json(tmp, s1)
-        run([BIN, "stage2", "bpe", cnt(tag, "bpe"), tmp, str(V - T), out + ".stage2.json"], stage2_env(rules))
+        run([BIN, "stage2", "bpe", cnt(tag, "bpe", rules), tmp, str(V - T), out + ".stage2.json"], stage2_env(rules))
         m2 = json.load(open(out + ".stage2.json", encoding="utf-8"))["merges"]
         tok = SuperBPE(s1, [tuple(m) for m in m2], T, rules)
         check_size(tok, V)
@@ -214,12 +215,13 @@ def train_supercbpe(tag, sizes, f, rules=()):
         corpus = CombinatorialBPE._core_corpus(words, pre, suf, junk, p2id, s2id)
         core1 = CharBPE.train(corpus, core_total - n_new, MIN_CHAR_FREQ)
         # stage 2 sees the phrases (letter words, from the counts) plus everything else the core encodes
-        digits = Counter({w: c for w, c in words.items() if w[0].isnumeric()})
+        # (rule "digits": digit words are in the phrases already)
+        digits = Counter() if "digits" in rules else Counter({w: c for w, c in words.items() if w[0].isnumeric()})
         extra = CombinatorialBPE._core_corpus(digits, pre, suf, junk, p2id, s2id)
         tmp = out + ".stage1.json"
         stage1_json(tmp, core1)
         write_str(out + ".extra.str", extra)
-        run([BIN, "stage2", "cbpe", cnt(tag, "cbpe"), tmp, str(n_new), out + ".stage2.json", out + ".extra.str"],
+        run([BIN, "stage2", "cbpe", cnt(tag, "cbpe", rules), tmp, str(n_new), out + ".stage2.json", out + ".extra.str"],
             stage2_env(rules))
         d = json.load(open(out + ".stage2.json", encoding="utf-8"))
         m2 = [tuple(m) for m in d["merges"]]
@@ -294,8 +296,8 @@ def main():
     if a.step == "count":
         os.makedirs(os.path.join(DATA, "counts"), exist_ok=True)
         for mode in ("bpe", "cbpe"):
-            if not os.path.exists(cnt(a.tag, mode) + ".words.str"):
-                run([BIN, "count", mode, a.text, cnt(a.tag, mode)])
+            if not os.path.exists(cnt(a.tag, mode, rules) + ".words.str"):
+                run([BIN, "count", mode, a.text, cnt(a.tag, mode, rules)], stage2_env(rules))
     elif a.step == "pass1":  # shared state for parallel per-size training runs
         train_bpe(a.tag, sizes)
         pass1(a.tag, "cbpe", cbpe_counts(a.tag, True), 3, max(sizes))
