@@ -49,3 +49,19 @@ echo RESULTS_BEGIN
 python -c "import json; print(json.dumps(json.load(open('results/fineweb_vocab_full.json'))))"
 echo RESULTS_END
 log "finished"
+
+# SERVE=1: pack the tokenizers, results and logs, and serve them through a temporary Cloudflare
+# quick tunnel (for boxes reachable only through their logs); the URL is printed as TUNNEL_URL
+if [ "${SERVE:-0}" = 1 ]; then
+  out=/work/out; mkdir -p $out
+  tar czf $out/fineweb_tokenizers.tar.gz -C data/fineweb/tok full
+  tar czf $out/fineweb_logs.tar.gz logs
+  cp results/fineweb_vocab_full.json $out/
+  (cd $out && sha256sum * > SHA256SUMS && ls -la && nohup python -m http.server 8000 > /dev/null 2>&1 &)
+  curl -sfL -o /usr/local/bin/cloudflared \
+    https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x /usr/local/bin/cloudflared
+  nohup cloudflared tunnel --no-autoupdate --url http://localhost:8000 > /work/cloudflared.log 2>&1 &
+  until grep -q -o 'https://[a-z0-9-]*\.trycloudflare\.com' /work/cloudflared.log; do sleep 2; done
+  echo "TUNNEL_URL $(grep -m1 -o 'https://[a-z0-9-]*\.trycloudflare\.com' /work/cloudflared.log)"
+  cat $out/SHA256SUMS
+fi
