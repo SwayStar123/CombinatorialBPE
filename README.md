@@ -224,8 +224,8 @@ What the run shows:
 
 Reproduce with `scripts/fineweb_vocab_remote.sh`. It downloads the data, trains all 59 tokenizers
 and evaluates them. It ran on a rented 64-core, 252 GB machine, with the stage-2 jobs in parallel. Then plot with `python experiments/fineweb_plot.py --tag full`. The trained tokenizers
-(`data/fineweb/tok/full/*.json`, loadable with `cbpe.tokenizers.load`) are archived separately
-because of their size (83 MB compressed).
+(`data/fineweb/tok/full/*.json`, loadable with `cbpe.tokenizers.load`) are archived in the project's
+R2 bucket under `combinatorialbpe/fineweb_vocab_scaling/fineweb_tokenizers.tar.gz` (83 MB, with SHA256SUMS).
 
 ## Unrestricted trainer (experimental)
 
