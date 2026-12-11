@@ -420,8 +420,41 @@ fn key(a: u32, b: u32, g: u32) -> u64 {
     (a as u64) << 43 | (b as u64) << 22 | g as u64
 }
 
+const START: u8 = 1; // this symbol occurrence starts at the start of a word (pretoken / unit)
+const END: u8 = 2; // ... ends at the end of a word
+
+/// SUPER_RULES (comma list): cap4 = at most 4 words per token; colon = no token containing ": ";
+/// whole = a cross-word merge only joins complete words (both sides start and end at word bounds)
+struct Rules {
+    max_words: usize,
+    colon: bool,
+    whole: bool,
+}
+
+impl Rules {
+    fn from_env() -> Rules {
+        let v = std::env::var("SUPER_RULES").unwrap_or_default();
+        let has = |r: &str| v.split(',').any(|x| x == r);
+        Rules { max_words: if has("cap4") { 4 } else { usize::MAX }, colon: has("colon"), whole: has("whole") }
+    }
+    /// rules that depend only on the merged string
+    fn string_ok(&self, s: &str) -> bool {
+        if self.colon && s.contains(": ") {
+            return false;
+        }
+        if self.max_words < usize::MAX
+            && s.split_whitespace().filter(|w| w.chars().any(|c| c.is_alphanumeric())).count() > self.max_words
+        {
+            return false;
+        }
+        true
+    }
+}
+
 fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra: Option<&str>) {
     let t0 = std::time::Instant::now();
+    let rules = Rules::from_env();
+    eprintln!("rules: max_words {} colon {} whole {}", rules.max_words, rules.colon, rules.whole);
     let cbpe = mode == "cbpe";
     let s1 = Stage1::load(stage1);
     let words = read_str_table(&format!("{prefix}.words.str"));
@@ -439,6 +472,7 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
     let chunk_path = format!("{prefix}.{}.chk", if cbpe { "phrases" } else { "chunks" });
     let mut syms: Vec<u32> = Vec::new();
     let mut gaps: Vec<u16> = Vec::new(); // gap id before each symbol
+    let mut wf: Vec<u8> = Vec::new(); // START / END flags of each symbol occurrence
     assert!(gap_strs.len() < u16::MAX as usize);
     let mut start: Vec<u64> = Vec::new();
     let mut len: Vec<u32> = Vec::new();
@@ -455,6 +489,7 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
             for (k, &s) in e.iter().enumerate() {
                 syms.push(s);
                 gaps.push(if k == 0 { g as u16 } else { 0 });
+                wf.push(if k == 0 { START } else { 0 } | if k + 1 == e.len() { END } else { 0 });
             }
             g = if cbpe { 0 } else { 1 };
         }
@@ -471,6 +506,9 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
             let e = s1.encode(&s, false);
             syms.extend(&e);
             gaps.extend(std::iter::repeat(0).take(e.len()));
+            for k in 0..e.len() {
+                wf.push(if k == 0 { START } else { 0 } | if k + 1 == e.len() { END } else { 0 });
+            }
             len.push(e.len() as u32);
             cnt.push(c as i64);
         }
@@ -483,13 +521,17 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
     let n1 = sym_str.len();
     assert!(n1 + n_new < (1 << 21));
 
+    // may the pair ending at position i be merged here? (the whole-words rule is per occurrence)
+    let whole = rules.whole;
+    let occ_ok = move |g: u16, fl: u8, fr: u8| !whole || g == 0 || (fl & START != 0 && fr & END != 0);
+    let mut banned: FMap<u64, ()> = FMap::default();
     let mut pc: FMap<u64, i64> = FMap::default();
     let mut wh: FMap<u64, Vec<u32>> = FMap::default();
     for c in 0..if n_new > 0 { start.len() } else { 0 } {
         let (s, l, f) = (start[c] as usize, len[c] as usize, cnt[c]);
         for i in s + 1..s + l {
             let (a, b) = (syms[i - 1], syms[i]);
-            if a == SENT || b == SENT {
+            if a == SENT || b == SENT || !occ_ok(gaps[i], wf[i - 1], wf[i]) {
                 continue;
             }
             let k = key(a, b, gaps[i] as u32);
@@ -504,7 +546,7 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
     let mut heap: BinaryHeap<(i64, Reverse<u64>)> = pc.iter().map(|(&k, &c)| (c, Reverse(k))).collect();
     let mut merges: Vec<(u32, u32, u32, i64)> = Vec::new();
     let mut touched: FMap<u64, i64> = FMap::default();
-    let mut out_buf: Vec<(u32, u16)> = Vec::new();
+    let mut out_buf: Vec<(u32, u16, u8)> = Vec::new();
     while merges.len() < n_new {
         let Some((c, Reverse(k))) = heap.pop() else { break };
         let cur = *pc.get(&k).unwrap_or(&0);
@@ -517,7 +559,14 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
         }
         let (a, b, g) = ((k >> 43) as u32, ((k >> 22) & ((1 << 21) - 1)) as u32, (k & ((1 << 22) - 1)) as u32);
         let z = sym_str.len() as u32;
-        sym_str.push(format!("{}{}{}", sym_str[a as usize], gap_strs[g as usize], sym_str[b as usize]));
+        let merged = format!("{}{}{}", sym_str[a as usize], gap_strs[g as usize], sym_str[b as usize]);
+        if !rules.string_ok(&merged) {
+            pc.remove(&k);
+            wh.remove(&k);
+            banned.insert(k, ());
+            continue;
+        }
+        sym_str.push(merged);
         merges.push((a, b, g, cur));
         if merges.len() % 10000 == 0 {
             eprintln!("  merge {} count {} {:?} {:.0}s", merges.len(), cur, sym_str[z as usize], t0.elapsed().as_secs_f64());
@@ -529,37 +578,47 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
         for &ci in &list {
             let ci = ci as usize;
             let (s, l, f) = (start[ci] as usize, len[ci] as usize, cnt[ci]);
-            let found = (s + 1..s + l).any(|i| syms[i - 1] == a && syms[i] == b && gaps[i] as u32 == g);
+            let found = (s + 1..s + l)
+                .any(|i| syms[i - 1] == a && syms[i] == b && gaps[i] as u32 == g && occ_ok(gaps[i], wf[i - 1], wf[i]));
             if !found {
                 continue;
             }
             for i in s + 1..s + l {
-                if syms[i - 1] != SENT && syms[i] != SENT {
+                if syms[i - 1] != SENT && syms[i] != SENT && occ_ok(gaps[i], wf[i - 1], wf[i]) {
                     *touched.entry(key(syms[i - 1], syms[i], gaps[i] as u32)).or_insert(0) -= f;
                 }
             }
             out_buf.clear();
             let mut i = s;
             while i < s + l {
-                if i + 1 < s + l && syms[i] == a && syms[i + 1] == b && gaps[i + 1] as u32 == g {
-                    out_buf.push((z, gaps[i]));
+                if i + 1 < s + l
+                    && syms[i] == a
+                    && syms[i + 1] == b
+                    && gaps[i + 1] as u32 == g
+                    && occ_ok(gaps[i + 1], wf[i], wf[i + 1])
+                {
+                    out_buf.push((z, gaps[i], (wf[i] & START) | (wf[i + 1] & END)));
                     i += 2;
                 } else {
-                    out_buf.push((syms[i], gaps[i]));
+                    out_buf.push((syms[i], gaps[i], wf[i]));
                     i += 1;
                 }
             }
-            for (j, &(x, gx)) in out_buf.iter().enumerate() {
+            for (j, &(x, gx, fx)) in out_buf.iter().enumerate() {
                 syms[s + j] = x;
                 gaps[s + j] = gx;
+                wf[s + j] = fx;
             }
             len[ci] = out_buf.len() as u32;
             for j in 1..out_buf.len() {
                 let (x, y, gy) = (out_buf[j - 1].0, out_buf[j].0, out_buf[j].1);
-                if x == SENT || y == SENT {
+                if x == SENT || y == SENT || !occ_ok(gy, out_buf[j - 1].2, out_buf[j].2) {
                     continue;
                 }
                 let kk = key(x, y, gy as u32);
+                if banned.contains_key(&kk) {
+                    continue;
+                }
                 *touched.entry(kk).or_insert(0) += f;
                 if x == z || y == z {
                     let v = wh.entry(kk).or_default();

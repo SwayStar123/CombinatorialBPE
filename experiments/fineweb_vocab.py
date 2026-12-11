@@ -30,7 +30,7 @@ ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, ROOT)
 from cbpe import load  # noqa: E402
 from cbpe.bpe import N_BYTES, CharBPE  # noqa: E402
-from cbpe.superbpe import SuperBPE, SuperCombinatorialBPE, choose_spelling  # noqa: E402
+from cbpe.superbpe import RULES, SuperBPE, SuperCombinatorialBPE, choose_spelling  # noqa: E402
 from cbpe.tokenizers import CAMEL_SPLIT, CombinatorialBPE, StandardBPE, fold_char  # noqa: E402
 
 DATA = os.path.join(ROOT, "data", "fineweb")
@@ -72,9 +72,9 @@ def check_size(tok, V):
             getattr(tok, "sizes", ""))
 
 
-def run(cmd):
-    log("$", " ".join(cmd))
-    subprocess.run(cmd, check=True)
+def run(cmd, env=None):
+    log("$", " ".join(cmd), (env or {}).get("SUPER_RULES", ""))
+    subprocess.run(cmd, check=True, env=env)
 
 
 # ------------------------------------------------------------------------------------- train
@@ -115,19 +115,28 @@ def stage1_json(path, core: CharBPE):
         json.dump({"alphabet": core.alphabet, "merges": core.merges}, f, ensure_ascii=False)
 
 
-def train_superbpe(tag, sizes, f):
+def variant(m, f, rules):
+    """result / file name of a super variant: superbpe_f0.9, supercbpe_f0.9_cap4-colon, ..."""
+    return f"{m}_f{f}" + (f"_{'-'.join(rules)}" if rules else "")
+
+
+def stage2_env(rules):
+    return {**os.environ, "SUPER_RULES": ",".join(rules)}
+
+
+def train_superbpe(tag, sizes, f, rules=()):
     bpe_max = train_bpe(tag, sizes)
     for V in sizes:
-        out = os.path.join(tokdir(tag), f"superbpe_f{f}_{V}.json")
+        out = os.path.join(tokdir(tag), f"{variant('superbpe', f, rules)}_{V}.json")
         if os.path.exists(out):
             continue
         T = round(f * V)
         s1 = bpe_at(bpe_max, T).bpe
         tmp = out + ".stage1.json"
         stage1_json(tmp, s1)
-        run([BIN, "stage2", "bpe", cnt(tag, "bpe"), tmp, str(V - T), out + ".stage2.json"])
+        run([BIN, "stage2", "bpe", cnt(tag, "bpe"), tmp, str(V - T), out + ".stage2.json"], stage2_env(rules))
         m2 = json.load(open(out + ".stage2.json", encoding="utf-8"))["merges"]
-        tok = SuperBPE(s1, [tuple(m) for m in m2], T)
+        tok = SuperBPE(s1, [tuple(m) for m in m2], T, rules)
         check_size(tok, V)
         tok.save(out)
         for p in (tmp, out + ".stage2.json"):
@@ -183,13 +192,13 @@ def train_cbpe(tag, sizes):
         log(f"cbpe V={V}: {tok.sizes}")
 
 
-def train_supercbpe(tag, sizes, f):
+def train_supercbpe(tag, sizes, f, rules=()):
     counts = cbpe_counts(tag, split_camel=False)
     words, pre, suf, junk = counts
     n_var = SuperCombinatorialBPE.N_VAR
     p1 = None
     for V in sizes:
-        out = os.path.join(tokdir(tag), f"supercbpe_f{f}_{V}.json")
+        out = os.path.join(tokdir(tag), f"{variant('supercbpe', f, rules)}_{V}.json")
         if os.path.exists(out):
             continue
         p1 = p1 or pass1(tag, "supercbpe", counts, n_var, max(sizes))
@@ -210,10 +219,11 @@ def train_supercbpe(tag, sizes, f):
         tmp = out + ".stage1.json"
         stage1_json(tmp, core1)
         write_str(out + ".extra.str", extra)
-        run([BIN, "stage2", "cbpe", cnt(tag, "cbpe"), tmp, str(n_new), out + ".stage2.json", out + ".extra.str"])
+        run([BIN, "stage2", "cbpe", cnt(tag, "cbpe"), tmp, str(n_new), out + ".stage2.json", out + ".extra.str"],
+            stage2_env(rules))
         d = json.load(open(out + ".stage2.json", encoding="utf-8"))
         m2 = [tuple(m) for m in d["merges"]]
-        tok = SuperCombinatorialBPE(core1, m2, prefixes, suffixes, {}, T)
+        tok = SuperCombinatorialBPE(core1, m2, prefixes, suffixes, {}, T, rules)
         spelling = {}
         for folded, total, other, sp in d["spellings"]:
             cid = tok.tok2id.get(folded)
@@ -222,7 +232,7 @@ def train_supercbpe(tag, sizes, f):
             s = choose_spelling(folded, total, other, sp)
             if s != folded:
                 spelling[cid] = s
-        tok = SuperCombinatorialBPE(core1, m2, prefixes, suffixes, spelling, T)
+        tok = SuperCombinatorialBPE(core1, m2, prefixes, suffixes, spelling, T, rules)
         check_size(tok, V)
         tok.save(out)
         for p in (tmp, out + ".extra.str", out + ".stage2.json"):
@@ -274,10 +284,12 @@ def main():
     ap.add_argument("--val_docs", type=int, default=10_000)
     ap.add_argument("--procs", type=int, default=os.cpu_count())
     ap.add_argument("--vmax", type=int, default=0)
+    ap.add_argument("--rules", default="", help="stage-2 rules for the super variants: cap4,colon,whole")
     a = ap.parse_args()
     global VMAX
     VMAX = a.vmax
     sizes = [int(s) for s in a.sizes.split(",")]
+    rules = tuple(r for r in RULES if r in a.rules.split(","))
     methods = a.methods.split(",")
     if a.step == "count":
         os.makedirs(os.path.join(DATA, "counts"), exist_ok=True)
@@ -291,15 +303,15 @@ def main():
     elif a.step == "train":
         for m in methods:
             t0 = time.time()
-            {"bpe": lambda: train_bpe(a.tag, sizes), "superbpe": lambda: train_superbpe(a.tag, sizes, a.f),
-             "cbpe": lambda: train_cbpe(a.tag, sizes), "supercbpe": lambda: train_supercbpe(a.tag, sizes, a.f)}[m]()
+            {"bpe": lambda: train_bpe(a.tag, sizes), "superbpe": lambda: train_superbpe(a.tag, sizes, a.f, rules),
+             "cbpe": lambda: train_cbpe(a.tag, sizes), "supercbpe": lambda: train_supercbpe(a.tag, sizes, a.f, rules)}[m]()
             log(f"{m} trained in {time.time() - t0:.0f}s")
     else:
         docs = json.load(open(os.path.join(DATA, "val.json"), encoding="utf-8"))[:a.val_docs]
         out = os.path.join(ROOT, "results", f"fineweb_vocab_{a.tag}.json")
         res = json.load(open(out)) if os.path.exists(out) else {}
         for m in methods:
-            name = m if m in ("bpe", "cbpe") else f"{m}_f{a.f}"
+            name = m if m in ("bpe", "cbpe") else variant(m, a.f, rules)
             for V in sizes:
                 if str(V) in res.get(name, {}):
                     continue

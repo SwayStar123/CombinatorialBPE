@@ -59,14 +59,28 @@ def split_gap(g: str) -> tuple[str, str]:
     return g[:i], g[i:]
 
 
-def apply_stage2(syms: list, ranks2: dict) -> list:
-    """syms: [key, raw, gap] (gap: None inside a word, else the gap string before this symbol);
-    ranks2: {(a, gap, b): (rank, result key)}. Merges the lowest-rank pair, all occurrences left to
-    right, until none applies."""
+START, END = 1, 2  # flags: this symbol starts / ends at a word (pretoken / unit) boundary
+RULES = ("cap4", "colon", "whole")  # see native/super_bpe Rules; only "whole" matters when encoding
+
+
+def word_flags(n: int) -> list:
+    return [(START if k == 0 else 0) | (END if k == n - 1 else 0) for k in range(n)]
+
+
+def apply_stage2(syms: list, ranks2: dict, whole: bool = False) -> list:
+    """syms: [key, raw, gap, flags] (gap: None inside a word, else the gap string before this
+    symbol; flags: START / END); ranks2: {(a, gap, b): (rank, result key)}. Merges the lowest-rank
+    pair, all occurrences left to right, until none applies. whole: a cross-word pair is only
+    merged where both sides are complete words (training rule "whole")."""
+    def ok(i):
+        return not whole or syms[i][2] is None or (syms[i - 1][3] & START and syms[i][3] & END)
+
     while len(syms) > 1:
         best, br = None, None
         for i in range(1, len(syms)):
             r = ranks2.get((syms[i - 1][0], syms[i][2], syms[i][0]))
+            if r is not None and not ok(i):
+                continue
             if r is not None and (br is None or r[0] < br):
                 br, best = r[0], (syms[i - 1][0], syms[i][2], syms[i][0], r[1])
         if best is None:
@@ -74,8 +88,9 @@ def apply_stage2(syms: list, ranks2: dict) -> list:
         a, g, b, res = best
         out, i = [], 0
         while i < len(syms):
-            if i + 1 < len(syms) and syms[i][0] == a and syms[i + 1][2] == g and syms[i + 1][0] == b:
-                out.append([res, syms[i][1] + (g or "") + syms[i + 1][1], syms[i][2]])
+            if i + 1 < len(syms) and syms[i][0] == a and syms[i + 1][2] == g and syms[i + 1][0] == b and ok(i + 1):
+                out.append([res, syms[i][1] + (g or "") + syms[i + 1][1], syms[i][2],
+                            (syms[i][3] & START) | (syms[i + 1][3] & END)])
                 i += 2
             else:
                 out.append(syms[i])
@@ -96,7 +111,9 @@ def _ranks2(merges2, n_before):
 class SuperBPE:
     """Vocabulary: [256 bytes] + alphabet + stage-1 merges + stage-2 merges (+ EOS, not stored)."""
 
-    def __init__(self, stage1: CharBPE, merges2: list, transition: int):
+    def __init__(self, stage1: CharBPE, merges2: list, transition: int, rules=()):
+        self.rules = tuple(rules)
+        self.whole = "whole" in self.rules
         self.stage1 = stage1
         self.merges2 = [(a, None if g is None else g, b, c) for a, g, b, c in merges2]
         self.transition = transition
@@ -132,10 +149,11 @@ class SuperBPE:
             return c
         syms = []
         for k, w in enumerate(ws):
-            for j, p in enumerate(self.stage1.split(w)):
-                syms.append([p, p, "" if (k and not j) else None])
+            ps = self.stage1.split(w)
+            for j, (p, fl) in enumerate(zip(ps, word_flags(len(ps)))):
+                syms.append([p, p, "" if (k and not j) else None, fl])
         out = []
-        for s, _, _ in apply_stage2(syms, self.ranks2):
+        for s, _, _, _ in apply_stage2(syms, self.ranks2, self.whole):
             i = self.tok2id.get(s)
             out.extend([i] if i is not None else list(s.encode("utf-8")))
         if len(self._cache) < 2_000_000:
@@ -151,7 +169,8 @@ class SuperBPE:
 
     def save(self, path):
         with open(path, "w", encoding="utf-8") as f:
-            json.dump({"type": "superbpe", "transition": self.transition, **self.stage1.to_dict(),
+            json.dump({"type": "superbpe", "transition": self.transition, "rules": list(self.rules),
+                       **self.stage1.to_dict(),
                        "merges2": self.merges2}, f, ensure_ascii=False)
 
 
@@ -212,7 +231,10 @@ class SuperCombinatorialBPE:
 
     N_VAR = 5
 
-    def __init__(self, stage1: CharBPE, merges2: list, prefixes, suffixes, spelling: dict, transition: int):
+    def __init__(self, stage1: CharBPE, merges2: list, prefixes, suffixes, spelling: dict, transition: int,
+                 rules=()):
+        self.rules = tuple(rules)
+        self.whole = "whole" in self.rules
         assert prefixes[0] == "" and suffixes[0] == ""
         self.stage1 = stage1
         self.merges2 = [(a, g, b, c) for a, g, b, c in merges2]
@@ -257,15 +279,16 @@ class SuperCombinatorialBPE:
         else:
             f = word
         out, pos = [], 0
-        for p in self.stage1.split(f):
-            out.append([p, word[pos:pos + len(p)], None])
+        ps = self.stage1.split(f)
+        for p, fl in zip(ps, word_flags(len(ps))):
+            out.append([p, word[pos:pos + len(p)], None, fl])
             pos += len(p)
         return out
 
     def _expand(self, sym, out):
         """append (variation, core id, raw, gap) tokens for a merged symbol, splitting it into its
         parents while no variation writes it"""
-        key, raw, gap = sym
+        key, raw, gap = sym[0], sym[1], sym[2]
         cid = self.tok2id.get(key)
         if cid is None:  # a char outside the alphabet
             bs = raw.encode("utf-8")
@@ -289,9 +312,10 @@ class SuperCombinatorialBPE:
 
     def _plain(self, s):
         """core tokens for a string without case (digits, affix residues, junk)"""
-        syms = [[p, p, None] for p in self.stage1.split(s)]
+        ps = self.stage1.split(s)
+        syms = [[p, p, None, fl] for p, fl in zip(ps, word_flags(len(ps)))]
         out = []
-        for sym in apply_stage2(syms, self.ranks2):
+        for sym in apply_stage2(syms, self.ranks2, self.whole):
             self._expand(sym, out)
         return [(v, 0, c, 0) for v, c, _, _ in out]
 
@@ -309,7 +333,7 @@ class SuperCombinatorialBPE:
                 ws[0][2] = units[k - 1][2] + pre
             syms.extend(ws)
         toks = []
-        for sym in apply_stage2(syms, self.ranks2):
+        for sym in apply_stage2(syms, self.ranks2, self.whole):
             self._expand(sym, toks)
         # affixes: the phrase prefix / suffix, and each gap left between two tokens
         n = len(toks)
@@ -383,7 +407,8 @@ class SuperCombinatorialBPE:
     def save(self, path):
         with open(path, "w", encoding="utf-8") as f:
             json.dump({"type": "super_combinatorial", "transition": self.transition, "prefixes": self.prefixes,
-                       "suffixes": self.suffixes, "spelling": self.spelling, **self.stage1.to_dict(),
+                       "suffixes": self.suffixes, "spelling": self.spelling, "rules": list(self.rules),
+                       **self.stage1.to_dict(),
                        "merges2": self.merges2}, f, ensure_ascii=False)
 
 
@@ -391,8 +416,9 @@ def load_super(d):
     stage1 = CharBPE.from_dict(d)
     m2 = [tuple(m) for m in d["merges2"]]
     if d["type"] == "superbpe":
-        return SuperBPE(stage1, m2, d["transition"])
-    return SuperCombinatorialBPE(stage1, m2, d["prefixes"], d["suffixes"], d["spelling"], d["transition"])
+        return SuperBPE(stage1, m2, d["transition"], d.get("rules", ()))
+    return SuperCombinatorialBPE(stage1, m2, d["prefixes"], d["suffixes"], d["spelling"], d["transition"],
+                                 d.get("rules", ()))
 
 
 assert N_BYTES == 256
