@@ -94,13 +94,13 @@
  "cbpe": {
   "4096": {
    "bytes": 47338081,
-   "tokens": 12636823,
+   "tokens": 12633859,
    "docs": 10000,
    "lossless_failures": 0,
-   "base_rows": 2157,
+   "base_rows": 2156,
    "rows": 4096,
-   "bytes_per_token": 3.74308085121457,
-   "bytes_per_token_noeos": 3.7460428938507726
+   "bytes_per_token": 3.7439583120944326,
+   "bytes_per_token_noeos": 3.7469217441796685
   },
   "8192": {
    "bytes": 47338081,
@@ -114,13 +114,13 @@
   },
   "16384": {
    "bytes": 47338081,
-   "tokens": 8928041,
+   "tokens": 8928000,
    "docs": 10000,
    "lossless_failures": 0,
    "base_rows": 2622,
    "rows": 16384,
-   "bytes_per_token": 5.296247913832572,
-   "bytes_per_token_noeos": 5.302180063913237
+   "bytes_per_token": 5.296272208547774,
+   "bytes_per_token_noeos": 5.302204413082437
   },
   "32768": {
    "bytes": 47338081,
@@ -144,43 +144,43 @@
   },
   "131072": {
    "bytes": 47338081,
-   "tokens": 7995976,
+   "tokens": 7995967,
    "docs": 10000,
    "lossless_failures": 0,
    "base_rows": 2591,
    "rows": 131072,
-   "bytes_per_token": 5.912843231106364,
-   "bytes_per_token_noeos": 5.9202380047163725
+   "bytes_per_token": 5.912849878097174,
+   "bytes_per_token_noeos": 5.920244668343429
   },
   "262144": {
    "bytes": 47338081,
-   "tokens": 7944396,
+   "tokens": 7944278,
    "docs": 10000,
    "lossless_failures": 0,
-   "base_rows": 2540,
+   "base_rows": 2514,
    "rows": 262144,
-   "bytes_per_token": 5.951184854261719,
-   "bytes_per_token_noeos": 5.958675901855849
+   "bytes_per_token": 5.951273138806564,
+   "bytes_per_token_noeos": 5.958764408798383
   },
   "524288": {
    "bytes": 47338081,
-   "tokens": 7917466,
+   "tokens": 7917199,
    "docs": 10000,
    "lossless_failures": 0,
-   "base_rows": 2540,
+   "base_rows": 2507,
    "rows": 524288,
-   "bytes_per_token": 5.9714013279905584,
-   "bytes_per_token_noeos": 5.978943389210639
+   "bytes_per_token": 5.971602453779702,
+   "bytes_per_token_noeos": 5.979145023385164
   },
   "1048576": {
    "bytes": 47338081,
-   "tokens": 7903504,
+   "tokens": 7903206,
    "docs": 10000,
    "lossless_failures": 0,
-   "base_rows": 2540,
+   "base_rows": 2507,
    "rows": 1048576,
-   "bytes_per_token": 5.981936825962304,
-   "bytes_per_token_noeos": 5.989505540833534
+   "bytes_per_token": 5.982162097132313,
+   "bytes_per_token_noeos": 5.989731382428852
   }
  },
  "superbpe_f0.9": {
@@ -1250,13 +1250,13 @@
  "supercbpe_f0.9_digits": {
   "4096": {
    "bytes": 47338081,
-   "tokens": 11911924,
+   "tokens": 11908714,
    "docs": 10000,
    "lossless_failures": 0,
-   "base_rows": 1953,
+   "base_rows": 1952,
    "rows": 4096,
-   "bytes_per_token": 3.9706746159428628,
-   "bytes_per_token_noeos": 3.974007977216779
+   "bytes_per_token": 3.9717440153358825,
+   "bytes_per_token_noeos": 3.9750791731164257
   },
   "8192": {
    "bytes": 47338081,
@@ -1270,13 +1270,13 @@
   },
   "16384": {
    "bytes": 47338081,
-   "tokens": 7902680,
+   "tokens": 7902681,
    "docs": 10000,
    "lossless_failures": 0,
    "base_rows": 2624,
    "rows": 16384,
-   "bytes_per_token": 5.982559764833153,
-   "bytes_per_token_noeos": 5.990130057145171
+   "bytes_per_token": 5.982559008760748,
+   "bytes_per_token_noeos": 5.990129299158096
   },
   "32768": {
    "bytes": 47338081,
@@ -1310,33 +1310,33 @@
   },
   "262144": {
    "bytes": 47338081,
-   "tokens": 5828780,
+   "tokens": 5828624,
    "docs": 10000,
    "lossless_failures": 0,
-   "base_rows": 2542,
+   "base_rows": 2521,
    "rows": 262144,
-   "bytes_per_token": 8.107529483899034,
-   "bytes_per_token_noeos": 8.12143896321357
+   "bytes_per_token": 8.107746105931808,
+   "bytes_per_token_noeos": 8.121656329178208
   },
   "524288": {
    "bytes": 47338081,
-   "tokens": 5527439,
+   "tokens": 5527154,
    "docs": 10000,
    "lossless_failures": 0,
-   "base_rows": 2542,
+   "base_rows": 2509,
    "rows": 524288,
-   "bytes_per_token": 8.548731823501804,
-   "bytes_per_token_noeos": 8.564197813851948
+   "bytes_per_token": 8.54917183087196,
+   "bytes_per_token_noeos": 8.564639414787429
   },
   "1048576": {
    "bytes": 47338081,
-   "tokens": 5239932,
+   "tokens": 5239653,
    "docs": 10000,
    "lossless_failures": 0,
-   "base_rows": 2542,
+   "base_rows": 2509,
    "rows": 1048576,
-   "bytes_per_token": 9.016894123581029,
-   "bytes_per_token_noeos": 9.034102160104368
+   "bytes_per_token": 9.017373338771153,
+   "bytes_per_token_noeos": 9.034583206177967
   }
  },
  "superbpe_f0.9_whole-digits": {
@@ -1521,6 +1521,190 @@
    "rows": 1048576,
    "bytes_per_token": 9.01414691941323,
    "bytes_per_token_noeos": 9.031344461886334
+  }
+ },
+ "cbpe_cap2000": {
+  "4096": {
+   "bytes": 47338081,
+   "tokens": 12636823,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2157,
+   "rows": 4096,
+   "bytes_per_token": 3.74308085121457,
+   "bytes_per_token_noeos": 3.7460428938507726
+  },
+  "8192": {
+   "bytes": 47338081,
+   "tokens": 10174553,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2622,
+   "rows": 8192,
+   "bytes_per_token": 4.648027360650978,
+   "bytes_per_token_noeos": 4.65259564719944
+  },
+  "16384": {
+   "bytes": 47338081,
+   "tokens": 8928041,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2622,
+   "rows": 16384,
+   "bytes_per_token": 5.296247913832572,
+   "bytes_per_token_noeos": 5.302180063913237
+  },
+  "32768": {
+   "bytes": 47338081,
+   "tokens": 8364028,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2622,
+   "rows": 32768,
+   "bytes_per_token": 5.652964260449093,
+   "bytes_per_token_noeos": 5.659722922974433
+  },
+  "65536": {
+   "bytes": 47338081,
+   "tokens": 8108350,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2620,
+   "rows": 65536,
+   "bytes_per_token": 5.830997801277353,
+   "bytes_per_token_noeos": 5.838189150690337
+  },
+  "131072": {
+   "bytes": 47338081,
+   "tokens": 7995976,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2591,
+   "rows": 131072,
+   "bytes_per_token": 5.912843231106364,
+   "bytes_per_token_noeos": 5.9202380047163725
+  },
+  "262144": {
+   "bytes": 47338081,
+   "tokens": 7944396,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2540,
+   "rows": 262144,
+   "bytes_per_token": 5.951184854261719,
+   "bytes_per_token_noeos": 5.958675901855849
+  },
+  "524288": {
+   "bytes": 47338081,
+   "tokens": 7917466,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2540,
+   "rows": 524288,
+   "bytes_per_token": 5.9714013279905584,
+   "bytes_per_token_noeos": 5.978943389210639
+  },
+  "1048576": {
+   "bytes": 47338081,
+   "tokens": 7903504,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2540,
+   "rows": 1048576,
+   "bytes_per_token": 5.981936825962304,
+   "bytes_per_token_noeos": 5.989505540833534
+  }
+ },
+ "supercbpe_f0.9_digits_cap2000": {
+  "4096": {
+   "bytes": 47338081,
+   "tokens": 11911924,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 1953,
+   "rows": 4096,
+   "bytes_per_token": 3.9706746159428628,
+   "bytes_per_token_noeos": 3.974007977216779
+  },
+  "8192": {
+   "bytes": 47338081,
+   "tokens": 9463715,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2624,
+   "rows": 8192,
+   "bytes_per_token": 4.996781199349991,
+   "bytes_per_token_noeos": 5.002061135611121
+  },
+  "16384": {
+   "bytes": 47338081,
+   "tokens": 7902680,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2624,
+   "rows": 16384,
+   "bytes_per_token": 5.982559764833153,
+   "bytes_per_token_noeos": 5.990130057145171
+  },
+  "32768": {
+   "bytes": 47338081,
+   "tokens": 7062241,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2624,
+   "rows": 32768,
+   "bytes_per_token": 6.69350507144765,
+   "bytes_per_token_noeos": 6.7029829483304235
+  },
+  "65536": {
+   "bytes": 47338081,
+   "tokens": 6537438,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2623,
+   "rows": 65536,
+   "bytes_per_token": 7.2300159237857615,
+   "bytes_per_token_noeos": 7.241075326450515
+  },
+  "131072": {
+   "bytes": 47338081,
+   "tokens": 6154101,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2593,
+   "rows": 131072,
+   "bytes_per_token": 7.679640713219981,
+   "bytes_per_token_noeos": 7.692119612596543
+  },
+  "262144": {
+   "bytes": 47338081,
+   "tokens": 5828780,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2542,
+   "rows": 262144,
+   "bytes_per_token": 8.107529483899034,
+   "bytes_per_token_noeos": 8.12143896321357
+  },
+  "524288": {
+   "bytes": 47338081,
+   "tokens": 5527439,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2542,
+   "rows": 524288,
+   "bytes_per_token": 8.548731823501804,
+   "bytes_per_token_noeos": 8.564197813851948
+  },
+  "1048576": {
+   "bytes": 47338081,
+   "tokens": 5239932,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2542,
+   "rows": 1048576,
+   "bytes_per_token": 9.016894123581029,
+   "bytes_per_token_noeos": 9.034102160104368
   }
  }
 }
