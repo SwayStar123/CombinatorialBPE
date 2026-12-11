@@ -49,6 +49,11 @@ def model(V, rinf, c, k, vs, V0):
     return rinf - c * np.power(np.maximum(V - V0 + vs, 1.0), -k)
 
 
+def plateaus(p, rho):
+    """A fit counts as a plateau when the measured curve has reached 97% of its fitted asymptote."""
+    return rho.max() >= 0.97 * p["rho_inf"]
+
+
 def fit(Vs, rho, V0):
     f = lambda V, rinf, c, k, vs: model(V, rinf, c, k, vs, V0)  # noqa: E731
     best = None
@@ -93,7 +98,6 @@ def main():
         curves[name] = (Vs, rho)
         if len(Vs) >= 5:
             fits[name] = fit(Vs, rho, V0)
-    json.dump(fits, open(os.path.join(ROOT, "results", f"fineweb_vocab_{a.tag}_fit.json"), "w"), indent=1)
 
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10.5, "axes.edgecolor": INK3,
                          "axes.labelcolor": INK2, "xtick.color": INK2, "ytick.color": INK2})
@@ -121,10 +125,19 @@ def main():
         Vs, rho = curves[name]
         ax.plot(Vs, rho, "o-", color=col, lw=2.2, ms=5.5, label=lab, zorder=3)
         for V, r in zip(Vs, rho):
-            if V in (8192, 65536, 524288) or V == Vs.max():
-                ax.annotate(f"{r:.2f}", (V, r), xytext=(0, 7), textcoords="offset points", ha="center",
-                            fontsize=8.5, color=col)
-        if name in fits:
+            last_free = name in fits and not plateaus(fits[name], rho) and V == Vs.max()
+            if (V in (65536, 524288) or V == Vs.max()) and not last_free:
+                below = name.startswith("superbpe")
+                ax.annotate(f"{r:.2f}", (V, r), xytext=(6, -13) if below else (0, 7), textcoords="offset points",
+                            ha="left" if below else "center", fontsize=8.5, color=col)
+        if name in fits and not plateaus(fits[name], rho):
+            # no plateau inside the measured range: the saturating fit's rho_inf is an extrapolation artefact,
+            # so report the log-linear slope over the largest sizes instead
+            sl = np.polyfit(np.log2(Vs[-4:]), rho[-4:], 1)[0]
+            fits[name]["slope_per_doubling_top4"] = float(sl)
+            ax.annotate(f"{rho[-1]:.2f}: +{sl:.2f} B/tok per\ndoubling, no plateau yet", (Vs[-1], rho[-1]), xytext=(10, 0),
+                        textcoords="offset points", color=col, fontsize=9, va="center")
+        elif name in fits:
             p = fits[name]
             ax.plot(grid, model(grid, p["rho_inf"], p["c"], p["kappa"], p["v_s"], p["V0"]), ":", color=col, lw=1.3)
             txt = f"ρ∞ = {p['rho_inf']:.2f}, κ = {p['kappa']:.2f}"
@@ -134,7 +147,7 @@ def main():
     ax.set_xlim(vmin * 0.85, vmax * 2 * 1.9)
     ax.set_xlabel("vocabulary size V (embedding rows incl. EOS, log scale)")
     ax.set_ylabel("bytes per token, held-out FineWeb-Edu")
-    ax.set_title("A   Bytes per token vs vocabulary size (dotted: fit ρ(V) = ρ∞ − c·(V − V0 + vs)^−κ)", loc="left",
+    ax.set_title("A   Bytes per token vs vocabulary size (dotted: fit ρ∞ − c·(V − V0 + vs)^−κ)", loc="left",
                  fontsize=12, color=INK, fontweight="bold")
     ax.legend(frameon=False, loc="upper left", fontsize=10)
 
@@ -191,8 +204,9 @@ def main():
     cx.set_xlabel("vocabulary size V")
     cx.set_ylabel("% more bytes per token than standard BPE")
     cx.set_title("C   Gain over standard BPE at the same V", loc="left", fontsize=12, color=INK, fontweight="bold")
-    cx.legend(frameon=False, fontsize=8.5, loc="upper left", bbox_to_anchor=(1.0, 1.0))
+    cx.legend(frameon=False, fontsize=8.5, loc="upper left")
 
+    json.dump(fits, open(os.path.join(ROOT, "results", f"fineweb_vocab_{a.tag}_fit.json"), "w"), indent=1)
     docs = next(iter(next(iter(res.values())).values()))
     fig.suptitle("Vocabulary scaling on FineWeb-Edu: BPE, SuperBPE, Combinatorial BPE, Super Combinatorial BPE",
                  x=0.012, ha="left", fontsize=14, fontweight="bold", color=INK, y=0.985)
@@ -203,7 +217,7 @@ def main():
              "Super variants learn cross-word merges after t = f·V rows (f = 0.9 unless noted); the casing-only "
              "variant has stored spellings and Title but no cross-word merges. B interpolates between measured sizes.", 215),
              fontsize=8.5, color=INK2, va="bottom")
-    fig.subplots_adjust(left=0.06, right=0.84, top=0.93, bottom=0.115)
+    fig.subplots_adjust(left=0.06, right=0.97, top=0.93, bottom=0.115)
     for ext in ("svg", "png"):
         fig.savefig(os.path.join(ROOT, "figures", f"{a.out}.{ext}"), dpi=160)
     json.dump({"fits": fits, "rows_ratio_vs_bpe": out_ratio},

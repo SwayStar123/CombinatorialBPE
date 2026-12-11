@@ -160,6 +160,73 @@ code). The gap does not shrink at frontier vocabulary sizes.
 
 ![Equal token count](figures/equal_tokens.svg)
 
+## Super Combinatorial BPE and vocabulary scaling on FineWeb-Edu
+
+`cbpe/superbpe.py` adds two tokenizers: **SuperBPE** (a reimplementation of Liu et al. 2025) and
+**Super Combinatorial BPE**. Super Combinatorial BPE is the restricted combinatorial tokenizer with
+SuperBPE's two-stage curriculum, applied to the core only:
+
+- **Stage 1** (the first t = f·V rows) is the normal restricted trainer. Prefixes and suffixes are
+  runs of symbols, and cores are single words.
+- **Stage 2** learns the remaining V − t core merges across word boundaries. A cross-word merge joins
+  two letter words and the gap between them. The gap is the left word's suffix plus the right word's
+  prefix, and it must match ` ?P? ?`: at most one punctuation character, one space on each side, and
+  not two spaces in a row. So `of the`, `United States of America`, `e.g., the` and `well-known` can
+  become single cores. Digits, newlines and runs of spaces or punctuation never merge across words.
+  Prefixes and suffixes stay symbol-only.
+- **Casing:** cores are learned case-folded. Each core stores the spelling that covers the most
+  occurrences (`iPhone`, `United States`, `of the`). There are five variations: as stored, Capitalised,
+  UPPER, lower, and Title, which capitalises every word (`New York City`). A piece that no variation
+  matches falls back to its merge parents, then to bytes. Decoding is lossless.
+- The Rust trainer `native/super_bpe` does the counting and stage-2 merges for both SuperBPE and
+  Super Combinatorial BPE.
+
+![Vocabulary scaling on FineWeb-Edu](figures/fineweb_vocab.svg)
+
+**Setup.** Training text is the first 2,000,000,000 characters of FineWeb-Edu `sample/10BT`, from all
+but the last shard. Evaluation uses the first 10,000 documents of the last shard (47,338,081 bytes),
+with one EOS token per document. V counts every embedding row, EOS included. All tokenizers use
+min_char_freq = 20 and 256 byte-fallback rows. All 59 tokenizers decode the evaluation set losslessly.
+The BPE numbers reproduce the reference run (64k: 4.799). The table shows bytes per token with EOS;
+`results/fineweb_vocab_full.json` also has the numbers without EOS.
+
+| V | BPE | SuperBPE t=0.9V | SuperBPE t=0.5V | Comb. BPE | Super Comb. t=0.9V | Super Comb. t=0.5V | Super Comb., casing only |
+|---|---|---|---|---|---|---|---|
+| 4k | 2.828 | 2.930 | – | 3.743 | 3.971 | – | 3.743 |
+| 8k | 3.684 | 3.997 | 3.999 | 4.648 | 4.996 | 5.091 | 4.648 |
+| 16k | 4.223 | 4.784 | 4.826 | 5.296 | 5.981 | 6.027 | 5.297 |
+| 32k | 4.580 | 5.420 | 5.559 | 5.653 | 6.690 | 6.897 | 5.655 |
+| 64k | 4.799 | 5.944 | 6.237 | 5.831 | 7.221 | 7.664 | 5.835 |
+| 128k | 4.922 | 6.390 | 6.870 | 5.913 | 7.661 | 8.347 | 5.918 |
+| 256k | 4.987 | 6.790 | 7.441 | 5.951 | 8.075 | 8.932 | 5.958 |
+| 512k | 5.021 | 7.175 | 7.950 | 5.971 | 8.500 | 9.476 | 5.979 |
+| 1M | 5.038 | 7.564 | – | 5.982 | 8.946 | – | 5.990 |
+
+What the run shows:
+
+- **Single-word vocabularies plateau.** Fitting ρ(V) = ρ∞ − c·(V − V0 + v_s)^−κ gives BPE ρ∞ = 5.08,
+  κ = 0.81 and Combinatorial BPE ρ∞ = 5.98, κ = 1.25. Combinatorial BPE stays about 19% above BPE at
+  large V and reaches BPE's 1M-row compression with about 84× fewer rows.
+- **Cross-word vocabularies do not plateau by 1M.** SuperBPE and Super Combinatorial BPE still gain
+  about 0.4 bytes per token for every doubling of V between 128k and 1M. Their fitted ρ∞ is an
+  extrapolation, so the figure shows the slope instead.
+- **Super Combinatorial BPE compresses best at every V.** It beats SuperBPE by 18 to 36%, and BPE
+  by 36 to 78%. It reaches BPE's compression with 3.4× fewer rows at 16k, 9.1× at 64k and 124× at 1M.
+  At 64k it gives 7.22 bytes per token, against 5.94 for SuperBPE and 4.80 for BPE.
+- **An earlier transition compresses more.** t = 0.5V beats t = 0.9V for both cross-word methods.
+  The SuperBPE paper found t ≈ 0.9V best for downstream quality, though, and higher compression
+  does not mean a better language model.
+- **Learned casing alone barely helps.** With stored spellings and Title but no cross-word merges
+  (f = 1.0), the tokenizer matches plain Combinatorial BPE within 0.1%.
+- **The gains come from multi-word tokens.** Super variants put whole phrases in one token, which
+  SuperBPE showed can help or hurt depending on the model and task. These are compression numbers,
+  not language-model results.
+
+Reproduce with `scripts/fineweb_vocab_remote.sh`. It downloads the data, trains all 59 tokenizers
+and evaluates them. It ran on a rented 64-core, 252 GB machine, with the stage-2 jobs in parallel. Then plot with `python experiments/fineweb_plot.py --tag full`. The trained tokenizers
+(`data/fineweb/tok/full/*.json`, loadable with `cbpe.tokenizers.load`) are archived separately
+because of their size (83 MB compressed).
+
 ## Unrestricted trainer (experimental)
 
 `native/dict_search` trains the factors **without the regex restrictions**: prefixes, cores and
