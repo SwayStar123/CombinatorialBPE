@@ -88,7 +88,11 @@ def main():
     ap.add_argument("--out", default="fineweb_vocab")
     a = ap.parse_args()
     res = json.load(open(os.path.join(ROOT, "results", f"fineweb_vocab_{a.tag}.json")))
-    # casing-only and stage-2 rule ablations are not drawn here (see fineweb_rules_plot.py)
+    # the super methods are drawn with the default stage-2 rules (digits: numbers may join phrases);
+    # casing-only and the other rule ablations are not drawn here (see fineweb_rules_plot.py)
+    for m in ("superbpe", "supercbpe"):
+        if f"{m}_f0.9_digits" in res:
+            res[f"{m}_f0.9"] = res[f"{m}_f0.9_digits"]
     res = {k: v for k, v in res.items() if not k.endswith("_f1.0") and k.count("_") < 2}
     order = sorted(res, key=lambda n: list(STYLE).index(n.split("_f")[0]) + (0.5 if n.endswith("f1.0") else 0))
     fits, curves = {}, {}

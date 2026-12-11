@@ -288,7 +288,8 @@ def main():
     ap.add_argument("--val_docs", type=int, default=10_000)
     ap.add_argument("--procs", type=int, default=os.cpu_count())
     ap.add_argument("--vmax", type=int, default=0)
-    ap.add_argument("--rules", default="", help="stage-2 rules for the super variants: cap4,colon,whole")
+    ap.add_argument("--rules", default="digits",
+                    help="stage-2 rules for the super variants (cap4,colon,whole,digits); 'none' for none")
     a = ap.parse_args()
     global VMAX
     VMAX = a.vmax

@@ -7,6 +7,9 @@
 #
 # VARIANTS="f:rules ..." (e.g. "0.9:cap4,colon 0.9:whole") trains and evaluates only those stage-2
 # rule variants of superbpe and supercbpe (plus BPE, which SuperBPE's stage 1 needs), on the full grid.
+# BASE (default bpe,cbpe; bpe with VARIANTS) and SUPER (default "superbpe supercbpe") pick the methods;
+# FRESH=1 starts from an empty results file (else sizes already in the committed results are skipped).
+# Without VARIANTS the super methods are trained with the default rules (digits).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 P=${1:-16}
@@ -23,14 +26,15 @@ if [ ! -f data/fineweb/val.json ]; then
   done
   python experiments/fineweb_prep.py /work/fw
 fi
+[ "${FRESH:-0}" = 1 ] && rm -f results/fineweb_vocab_full.json
+SUPER=${SUPER:-superbpe supercbpe}
 log "count"
-python experiments/fineweb_vocab.py count --tag full --text data/fineweb/train.txt 2>&1 | grep -v "^  "
-case "${VARIANTS:-}" in *digits*)  # digits join phrases: separate chunk / phrase counts
-  python experiments/fineweb_vocab.py count --tag full --text data/fineweb/train.txt --rules digits 2>&1 | grep -v "^  ";;
-esac
+python experiments/fineweb_vocab.py count --tag full --text data/fineweb/train.txt --rules none 2>&1 | grep -v "^  "
+# digits join phrases (the default rule): separate chunk / phrase counts
+python experiments/fineweb_vocab.py count --tag full --text data/fineweb/train.txt --rules digits 2>&1 | grep -v "^  "
 log "bpe, restricted cbpe, shared pass 1"
 python experiments/fineweb_vocab.py pass1 --tag full --sizes $GRID --vmax $VMAX
-if [ -n "${VARIANTS:-}" ]; then BASE=bpe; else BASE=bpe,cbpe; fi
+if [ -n "${VARIANTS:-}" ]; then BASE=${BASE:-bpe}; else BASE=${BASE:-bpe,cbpe}; fi
 python experiments/fineweb_vocab.py train --tag full --sizes $GRID --vmax $VMAX --methods $BASE 2>&1 | grep -E "V=|trained|WARN|Error"
 
 # one job per (method, transition, size), largest first
@@ -38,7 +42,7 @@ mkdir -p logs
 jobs=()
 for V in 1048576 524288 262144 131072 65536 32768 16384 8192 4096; do
   if [ -n "${VARIANTS:-}" ]; then
-    for v in $VARIANTS; do jobs+=("superbpe ${v%%:*} $V ${v#*:}" "supercbpe ${v%%:*} $V ${v#*:}"); done
+    for v in $VARIANTS; do for m in $SUPER; do jobs+=("$m ${v%%:*} $V ${v#*:}"); done; done
     continue
   fi
   jobs+=("superbpe 0.9 $V" "supercbpe 0.9 $V" "supercbpe 1.0 $V")
@@ -48,13 +52,13 @@ log "training ${#jobs[@]} jobs, $P at a time"
 printf '%s\n' "${jobs[@]}" | xargs -P "$P" -L 1 bash -c '
   m=$0; f=$1; V=$2; r=${3:-}
   L=logs/${m}_${f}_${r//,/-}_${V}.log
-  python experiments/fineweb_vocab.py train --tag full --sizes $V --vmax '"$VMAX"' --methods $m --f $f --rules "$r" > $L 2>&1
+  python experiments/fineweb_vocab.py train --tag full --sizes $V --vmax '"$VMAX"' --methods $m --f $f --rules "${r:-digits}" > $L 2>&1
   echo "[$(date +%H:%M:%S)] done $m f=$f rules=$r V=$V rc=$? $(grep -E "V=$V" $L | cut -c1-160)"'
 
 log "eval"
 python experiments/fineweb_vocab.py eval --tag full --sizes $GRID --methods $BASE 2>&1 | grep "V="
 for v in ${VARIANTS:-}; do
-  python experiments/fineweb_vocab.py eval --tag full --sizes $GRID --methods superbpe,supercbpe --f ${v%%:*} --rules ${v#*:} 2>&1 | grep "V="
+  python experiments/fineweb_vocab.py eval --tag full --sizes $GRID --methods ${SUPER// /,} --f ${v%%:*} --rules ${v#*:} 2>&1 | grep "V="
 done
 [ -z "${VARIANTS:-}" ] && for f in 0.9 0.5; do
   python experiments/fineweb_vocab.py eval --tag full --sizes $GRID --methods superbpe,supercbpe --f $f 2>&1 | grep "V="

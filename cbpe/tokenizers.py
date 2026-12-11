@@ -346,7 +346,7 @@ class CombinatorialBPE:
         return corpus
 
     @staticmethod
-    def train(text: str, vocab_size: int, min_char_freq=20, max_affix_candidates=2000,
+    def train(text: str, vocab_size: int, min_char_freq=20, max_affix_candidates=None,
               min_affix_freq=10, max_affix_len=16, n_prefix=None, n_suffix=None,
               fold_case=True, punct_to_next=False, fold_han=False, split_camel=False,
               letter_prefixes=(), letter_suffixes=(), reference=None,
@@ -395,7 +395,7 @@ class CombinatorialBPE:
         return word_counts, pre_counts, suf_counts, junk_counts
 
     @staticmethod
-    def candidates(counts, max_affix_len=16, min_affix_freq=10, max_affix_candidates=2000):
+    def candidates(counts, max_affix_len=16, min_affix_freq=10, max_affix_candidates=None):
         return [(a, c) for a, c in counts.most_common()
                 if a and len(a) <= max_affix_len and c >= min_affix_freq][:max_affix_candidates]
 
@@ -413,7 +413,7 @@ class CombinatorialBPE:
 
     @staticmethod
     def train_from_counts(word_counts, pre_counts, suf_counts, junk_counts, vocab_size, min_char_freq=20,
-                          max_affix_candidates=2000, min_affix_freq=10, max_affix_len=16, n_prefix=None,
+                          max_affix_candidates=None, min_affix_freq=10, max_affix_len=16, n_prefix=None,
                           n_suffix=None, fold_case=True, punct_to_next=False, fold_han=False, split_camel=False,
                           lps=(), lss=(), verbose=False, pass1=None) -> "CombinatorialBPE":
         """train() from unit counts. pass1: optional (merge_counts, alphabet size) of a pass-1 core
