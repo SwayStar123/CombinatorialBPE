@@ -356,9 +356,19 @@ class CombinatorialBPE:
         letter_prefixes / letter_suffixes (with `reference`, a trained CombinatorialBPE): words that are
         not a single core of `reference` but split into letter affix + a stem that is, are counted as
         that stem, with the letter affix joined to the unit's prefix / suffix."""
-        word_counts, pre_counts, suf_counts, junk_counts = Counter(), Counter(), Counter(), Counter()
         lps = sorted(letter_prefixes, key=len, reverse=True)
         lss = sorted(letter_suffixes, key=len, reverse=True)
+        counts = CombinatorialBPE.count_units(text, punct_to_next, split_camel, lps, lss, reference, fold_case,
+                                              fold_han)
+        return CombinatorialBPE.train_from_counts(*counts, vocab_size, min_char_freq, max_affix_candidates,
+                                                  min_affix_freq, max_affix_len, n_prefix, n_suffix, fold_case,
+                                                  punct_to_next, fold_han, split_camel, lps, lss, verbose)
+
+    @staticmethod
+    def count_units(text, punct_to_next=False, split_camel=False, lps=(), lss=(), reference=None, fold_case=True,
+                    fold_han=False):
+        """-> (word_counts, pre_counts, suf_counts, junk_counts) as train() uses them"""
+        word_counts, pre_counts, suf_counts, junk_counts = Counter(), Counter(), Counter(), Counter()
         if lps or lss:
             fold = lambda w: "".join(fold_char(ch, fold_case, fold_han)[0] for ch in w)  # noqa: E731
             ref_cores = {v for v in reference.core.vocab if isinstance(v, str)}
@@ -382,33 +392,51 @@ class CombinatorialBPE:
             else:
                 junk_counts[pre] += 1
 
-        def candidates(counts):
-            return [(a, c) for a, c in counts.most_common()
-                    if a and len(a) <= max_affix_len and c >= min_affix_freq][:max_affix_candidates]
+        return word_counts, pre_counts, suf_counts, junk_counts
 
-        p_cand, s_cand = candidates(pre_counts), candidates(suf_counts)
+    @staticmethod
+    def candidates(counts, max_affix_len=16, min_affix_freq=10, max_affix_candidates=2000):
+        return [(a, c) for a, c in counts.most_common()
+                if a and len(a) <= max_affix_len and c >= min_affix_freq][:max_affix_candidates]
+
+    @staticmethod
+    def learned_split(merge_counts, n_alphabet, p_cand, s_cand, budget):
+        """Each core merge saves about its count in tokens, each affix about its frequency: keep the
+        best of both. merge_counts: pass-1 core merges (any length >= the budget; BPE merge lists are
+        prefix-closed, so one long pass 1 serves every smaller budget)."""
+        n_free = budget - N_BYTES - n_alphabet
+        gains = [(c, "m") for c in merge_counts[:n_free]]
+        gains += [(c, "p") for _, c in p_cand] + [(c, "s") for _, c in s_cand]
+        gains.sort(key=lambda g: -g[0])
+        kept = Counter(kind for _, kind in gains[:n_free])
+        return kept["p"], kept["s"], kept["m"]
+
+    @staticmethod
+    def train_from_counts(word_counts, pre_counts, suf_counts, junk_counts, vocab_size, min_char_freq=20,
+                          max_affix_candidates=2000, min_affix_freq=10, max_affix_len=16, n_prefix=None,
+                          n_suffix=None, fold_case=True, punct_to_next=False, fold_han=False, split_camel=False,
+                          lps=(), lss=(), verbose=False, pass1=None) -> "CombinatorialBPE":
+        """train() from unit counts. pass1: optional (merge_counts, alphabet size) of a pass-1 core
+        trained with at least this budget (see learned_split)."""
+        p_cand = CombinatorialBPE.candidates(pre_counts, max_affix_len, min_affix_freq, max_affix_candidates)
+        s_cand = CombinatorialBPE.candidates(suf_counts, max_affix_len, min_affix_freq, max_affix_candidates)
         n_var = n_variations(fold_case, fold_han)
         budget = vocab_size - n_var - 2  # 2 = the "no prefix"/"no suffix" rows
 
         if n_prefix is None or n_suffix is None:
-            # pass 1: generous affix set, core trained to the full remaining budget
-            p2id = {a: i + 1 for i, (a, _) in enumerate(p_cand)}
-            s2id = {a: i + 1 for i, (a, _) in enumerate(s_cand)}
-            corpus = CombinatorialBPE._core_corpus(word_counts, pre_counts, suf_counts, junk_counts, p2id, s2id,
-                                                   fold_case, fold_han)
+            if pass1 is None:
+                # pass 1: generous affix set, core trained to the full remaining budget
+                p2id = {a: i + 1 for i, (a, _) in enumerate(p_cand)}
+                s2id = {a: i + 1 for i, (a, _) in enumerate(s_cand)}
+                corpus = CombinatorialBPE._core_corpus(word_counts, pre_counts, suf_counts, junk_counts, p2id,
+                                                       s2id, fold_case, fold_han)
+                if verbose:
+                    print(f"  pass 1: {len(p_cand)} prefix / {len(s_cand)} suffix candidates", flush=True)
+                core1 = CharBPE.train(corpus, budget, min_char_freq, verbose)
+                pass1 = (core1.merge_counts, len(core1.alphabet))
+            n_prefix, n_suffix, n_m = CombinatorialBPE.learned_split(pass1[0], pass1[1], p_cand, s_cand, budget)
             if verbose:
-                print(f"  pass 1: {len(p_cand)} prefix / {len(s_cand)} suffix candidates", flush=True)
-            core1 = CharBPE.train(corpus, budget, min_char_freq, verbose)
-            # every entry "saves" roughly its count in tokens; keep the best `budget` of them
-            n_free = budget - N_BYTES - len(core1.alphabet)
-            gains = [(c, "m") for c in core1.merge_counts]
-            gains += [(c, "p") for _, c in p_cand] + [(c, "s") for _, c in s_cand]
-            gains.sort(key=lambda g: -g[0])
-            kept = Counter(kind for _, kind in gains[:n_free])
-            n_prefix, n_suffix = kept["p"], kept["s"]
-            if verbose:
-                print(f"  learned split: {n_prefix} prefixes, {n_suffix} suffixes, {kept['m']} core merges",
-                      flush=True)
+                print(f"  learned split: {n_prefix} prefixes, {n_suffix} suffixes, {n_m} core merges", flush=True)
 
         prefixes = [""] + [a for a, _ in p_cand[:n_prefix]]
         suffixes = [""] + [a for a, _ in s_cand[:n_suffix]]
@@ -436,6 +464,9 @@ def load(path):
         d = json.load(f)
     if d["type"] == "standard":
         return StandardBPE(CharBPE.from_dict(d), d["pattern"])
+    if d["type"] in ("superbpe", "super_combinatorial"):
+        from .superbpe import load_super
+        return load_super(d)
     if d["type"] == "unrestricted":
         from .unrestricted import UnrestrictedBPE
         return UnrestrictedBPE(os.path.join(os.path.dirname(os.path.abspath(path)), d["model"]), d["alphabet"],
