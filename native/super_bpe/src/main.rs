@@ -438,7 +438,8 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
     let mut enc: Vec<Option<Box<[u32]>>> = vec![None; words.len()];
     let chunk_path = format!("{prefix}.{}.chk", if cbpe { "phrases" } else { "chunks" });
     let mut syms: Vec<u32> = Vec::new();
-    let mut gaps: Vec<u32> = Vec::new();
+    let mut gaps: Vec<u16> = Vec::new(); // gap id before each symbol
+    assert!(gap_strs.len() < u16::MAX as usize);
     let mut start: Vec<u64> = Vec::new();
     let mut len: Vec<u32> = Vec::new();
     let mut cnt: Vec<i64> = Vec::new();
@@ -453,7 +454,7 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
             let e = enc[it as usize].get_or_insert_with(|| s1.encode(&words[it as usize].0, cbpe).into_boxed_slice());
             for (k, &s) in e.iter().enumerate() {
                 syms.push(s);
-                gaps.push(if k == 0 { g } else { 0 });
+                gaps.push(if k == 0 { g as u16 } else { 0 });
             }
             g = if cbpe { 0 } else { 1 };
         }
@@ -484,14 +485,14 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
 
     let mut pc: FMap<u64, i64> = FMap::default();
     let mut wh: FMap<u64, Vec<u32>> = FMap::default();
-    for c in 0..start.len() {
+    for c in 0..if n_new > 0 { start.len() } else { 0 } {
         let (s, l, f) = (start[c] as usize, len[c] as usize, cnt[c]);
         for i in s + 1..s + l {
             let (a, b) = (syms[i - 1], syms[i]);
             if a == SENT || b == SENT {
                 continue;
             }
-            let k = key(a, b, gaps[i]);
+            let k = key(a, b, gaps[i] as u32);
             *pc.entry(k).or_insert(0) += f;
             let v = wh.entry(k).or_default();
             if v.last() != Some(&(c as u32)) {
@@ -503,7 +504,7 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
     let mut heap: BinaryHeap<(i64, Reverse<u64>)> = pc.iter().map(|(&k, &c)| (c, Reverse(k))).collect();
     let mut merges: Vec<(u32, u32, u32, i64)> = Vec::new();
     let mut touched: FMap<u64, i64> = FMap::default();
-    let mut out_buf: Vec<(u32, u32)> = Vec::new();
+    let mut out_buf: Vec<(u32, u16)> = Vec::new();
     while merges.len() < n_new {
         let Some((c, Reverse(k))) = heap.pop() else { break };
         let cur = *pc.get(&k).unwrap_or(&0);
@@ -528,19 +529,19 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
         for &ci in &list {
             let ci = ci as usize;
             let (s, l, f) = (start[ci] as usize, len[ci] as usize, cnt[ci]);
-            let found = (s + 1..s + l).any(|i| syms[i - 1] == a && syms[i] == b && gaps[i] == g);
+            let found = (s + 1..s + l).any(|i| syms[i - 1] == a && syms[i] == b && gaps[i] as u32 == g);
             if !found {
                 continue;
             }
             for i in s + 1..s + l {
                 if syms[i - 1] != SENT && syms[i] != SENT {
-                    *touched.entry(key(syms[i - 1], syms[i], gaps[i])).or_insert(0) -= f;
+                    *touched.entry(key(syms[i - 1], syms[i], gaps[i] as u32)).or_insert(0) -= f;
                 }
             }
             out_buf.clear();
             let mut i = s;
             while i < s + l {
-                if i + 1 < s + l && syms[i] == a && syms[i + 1] == b && gaps[i + 1] == g {
+                if i + 1 < s + l && syms[i] == a && syms[i + 1] == b && gaps[i + 1] as u32 == g {
                     out_buf.push((z, gaps[i]));
                     i += 2;
                 } else {
@@ -558,7 +559,7 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
                 if x == SENT || y == SENT {
                     continue;
                 }
-                let kk = key(x, y, gy);
+                let kk = key(x, y, gy as u32);
                 *touched.entry(kk).or_insert(0) += f;
                 if x == z || y == z {
                     let v = wh.entry(kk).or_default();

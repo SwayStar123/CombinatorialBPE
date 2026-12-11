@@ -37,6 +37,7 @@ DATA = os.path.join(ROOT, "data", "fineweb")
 BIN = os.path.join(ROOT, "native", "super_bpe", "target", "release", "super_bpe")
 SIZES = [8192, 16384, 32768, 65536, 131072, 262144, 524288]
 MIN_CHAR_FREQ = 20
+VMAX = 0  # --vmax: shared pass-1 / max-size BPE are built for at least this size (parallel per-size runs)
 
 
 def read_str(path):
@@ -88,13 +89,16 @@ def cnt(tag, mode):
 
 
 def train_bpe(tag, sizes):
-    """One standard BPE at the largest size; smaller ones are its prefixes (BPE is prefix-closed)."""
+    """One standard BPE at the largest size (VMAX); smaller ones are its prefixes (BPE is prefix-closed)."""
     path = os.path.join(tokdir(tag), "bpe_max.json")
+    vmax = max(max(sizes), VMAX)
     if os.path.exists(path):
-        return load(path)
+        tok = load(path)
+        if tok.vocab_size >= vmax - 1:
+            return tok
     words = read_str(cnt(tag, "bpe") + ".words.str")
     log(f"bpe: {len(words):,} unique pretokens")
-    tok = StandardBPE(CharBPE.train(words, max(sizes) - 1, MIN_CHAR_FREQ), "gpt2")
+    tok = StandardBPE(CharBPE.train(words, vmax - 1, MIN_CHAR_FREQ), "gpt2")
     tok.save(path)
     log(f"bpe: alphabet {len(tok.bpe.alphabet)}, {len(tok.bpe.merges)} merges")
     return tok
@@ -149,16 +153,19 @@ def cbpe_counts(tag, split_camel):
 def pass1(tag, name, counts, n_var, Vmax):
     """pass-1 core merge counts at the largest budget, shared by all sizes"""
     path = os.path.join(tokdir(tag), f"{name}_pass1.json")
+    Vmax = max(Vmax, VMAX)
     if os.path.exists(path):
         d = json.load(open(path))
-        return d["merge_counts"], d["n_alphabet"]
+        if d.get("vmax", 0) >= Vmax:
+            return d["merge_counts"], d["n_alphabet"]
     words, pre, suf, junk = counts
     p_cand, s_cand = CombinatorialBPE.candidates(pre), CombinatorialBPE.candidates(suf)
     p2id = {a: i + 1 for i, (a, _) in enumerate(p_cand)}
     s2id = {a: i + 1 for i, (a, _) in enumerate(s_cand)}
     corpus = CombinatorialBPE._core_corpus(words, pre, suf, junk, p2id, s2id)
     core = CharBPE.train(corpus, Vmax - 1 - n_var - 2, MIN_CHAR_FREQ)
-    json.dump({"merge_counts": core.merge_counts, "n_alphabet": len(core.alphabet)}, open(path, "w"))
+    json.dump({"merge_counts": core.merge_counts, "n_alphabet": len(core.alphabet), "vmax": Vmax}, open(path + ".tmp", "w"))
+    os.replace(path + ".tmp", path)
     return core.merge_counts, len(core.alphabet)
 
 
@@ -258,7 +265,7 @@ def evaluate(path, docs, procs):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=["count", "train", "eval"])
+    ap.add_argument("step", choices=["count", "pass1", "train", "eval"])
     ap.add_argument("--tag", default="dev")
     ap.add_argument("--text", default=os.path.join(DATA, "train.txt"))
     ap.add_argument("--sizes", default=",".join(map(str, SIZES)))
@@ -266,7 +273,10 @@ def main():
     ap.add_argument("--f", type=float, default=0.9)
     ap.add_argument("--val_docs", type=int, default=10_000)
     ap.add_argument("--procs", type=int, default=os.cpu_count())
+    ap.add_argument("--vmax", type=int, default=0)
     a = ap.parse_args()
+    global VMAX
+    VMAX = a.vmax
     sizes = [int(s) for s in a.sizes.split(",")]
     methods = a.methods.split(",")
     if a.step == "count":
@@ -274,6 +284,10 @@ def main():
         for mode in ("bpe", "cbpe"):
             if not os.path.exists(cnt(a.tag, mode) + ".words.str"):
                 run([BIN, "count", mode, a.text, cnt(a.tag, mode)])
+    elif a.step == "pass1":  # shared state for parallel per-size training runs
+        train_bpe(a.tag, sizes)
+        pass1(a.tag, "cbpe", cbpe_counts(a.tag, True), 3, max(sizes))
+        pass1(a.tag, "supercbpe", cbpe_counts(a.tag, False), SuperCombinatorialBPE.N_VAR, max(sizes))
     elif a.step == "train":
         for m in methods:
             t0 = time.time()
@@ -296,6 +310,9 @@ def main():
                         bpe_at(load(os.path.join(tokdir(a.tag), "bpe_max.json")), V).save(path)
                 else:
                     path = os.path.join(tokdir(a.tag), f"{name}_{V}.json")
+                if not os.path.exists(path):
+                    log(f"skip {name} V={V}: not trained")
+                    continue
                 r = evaluate(path, docs, a.procs)
                 res.setdefault(name, {})[str(V)] = r
                 json.dump(res, open(out, "w"), indent=1)
