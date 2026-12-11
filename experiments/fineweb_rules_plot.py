@@ -4,6 +4,8 @@ token each rule set costs relative to the unruled tokenizer at the same V.
     cap4,colon        SuperBPE's own limits: at most 4 words per token, no token containing ": "
     whole             cross-word merges only join complete words (no "ing the", "ed a")
     cap4,colon,whole  both
+    digits            number pretokens may join cross-word phrases ("in 1912 the")
+    whole,digits      complete words only, numbers may join
 
     python experiments/fineweb_rules_plot.py [--tag full]
 writes figures/fineweb_rules.svg/.png
@@ -22,7 +24,9 @@ ROOT = os.path.join(os.path.dirname(__file__), "..")
 INK, INK2, INK3, GRID = "#1f1f1c", "#55544f", "#8c8b85", "#e3e2dc"
 VARIANTS = [("cap4-colon", "≤ 4 words, no \": \" (SuperBPE paper)", "#2a78d6", "o-"),
             ("whole", "complete words only", "#d4561f", "s-"),
-            ("cap4-colon-whole", "all three", "#5b4a9e", "^--")]
+            ("cap4-colon-whole", "all three", "#5b4a9e", "^--"),
+            ("digits", "numbers may join phrases", "#1f9e6a", "D-"),
+            ("whole-digits", "complete words + numbers join", "#b8860b", "v--")]
 METHODS = [("superbpe", "SuperBPE (t = 90% of V)"), ("supercbpe", "Super Combinatorial BPE (t = 90% of V)")]
 
 
@@ -37,6 +41,7 @@ def main():
     table = {}
     for ax, (m, title) in zip(axes, METHODS):
         base = res[f"{m}_f0.9"]
+        labels = []
         for key, lab, col, fmt in VARIANTS:
             r = res.get(f"{m}_f0.9_{key}", {})
             pts = sorted((int(V), 100 * (x["bytes_per_token"] / base[V]["bytes_per_token"] - 1))
@@ -46,8 +51,12 @@ def main():
                 continue
             ax.plot([p[0] for p in pts], [p[1] for p in pts], fmt, color=col, lw=2, ms=5, label=lab,
                     mfc=col if fmt[0] != "^" else "white")
-            V, y = pts[-1]
-            ax.annotate(f"{y:+.2f}%", (V, y), xytext=(6, 0), textcoords="offset points", va="center",
+            labels.append([pts[-1][1], pts[-1][1], pts[-1][0], col])
+        labels.sort()
+        for i in range(1, len(labels)):  # push end labels apart so they don't overlap
+            labels[i][1] = max(labels[i][1], labels[i - 1][1] + 0.075)
+        for y, ly, V, col in labels:
+            ax.annotate(f"{y:+.2f}%", (V, ly), xytext=(6, 0), textcoords="offset points", va="center",
                         color=col, fontsize=9)
         ax.axhline(0, color=INK3, lw=1)
         ax.set_xscale("log", base=2)
@@ -64,7 +73,7 @@ def main():
         ax.set_xlabel("vocabulary size V")
     axes[0].set_ylabel("bytes per token vs no rules (%)")
     axes[0].legend(frameon=False, loc="lower right", fontsize=9.5)
-    fig.suptitle("Stage-2 rules: compression cost on held-out FineWeb-Edu", x=0.012, ha="left", fontsize=14,
+    fig.suptitle("Stage-2 rules: effect on held-out FineWeb-Edu compression", x=0.012, ha="left", fontsize=14,
                  fontweight="bold", color=INK)
     fig.tight_layout()
     for ext in ("svg", "png"):
