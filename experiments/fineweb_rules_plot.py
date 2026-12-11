@@ -47,7 +47,7 @@ def main():
             ax.plot([p[0] for p in pts], [p[1] for p in pts], fmt, color=col, lw=2, ms=5, label=lab,
                     mfc=col if fmt[0] != "^" else "white")
             V, y = pts[-1]
-            ax.annotate(f"{y:+.1f}%", (V, y), xytext=(6, 0), textcoords="offset points", va="center",
+            ax.annotate(f"{y:+.2f}%", (V, y), xytext=(6, 0), textcoords="offset points", va="center",
                         color=col, fontsize=9)
         ax.axhline(0, color=INK3, lw=1)
         ax.set_xscale("log", base=2)
@@ -63,7 +63,7 @@ def main():
         ax.set_title(title, loc="left", fontsize=12, color=INK, fontweight="bold")
         ax.set_xlabel("vocabulary size V")
     axes[0].set_ylabel("bytes per token vs no rules (%)")
-    axes[0].legend(frameon=False, loc="lower left", fontsize=9.5)
+    axes[0].legend(frameon=False, loc="lower right", fontsize=9.5)
     fig.suptitle("Stage-2 rules: compression cost on held-out FineWeb-Edu", x=0.012, ha="left", fontsize=14,
                  fontweight="bold", color=INK)
     fig.tight_layout()
