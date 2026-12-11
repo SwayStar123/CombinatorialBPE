@@ -1,0 +1,218 @@
+{
+ "bpe": {
+  "4096": {
+   "bytes": 47338081,
+   "tokens": 16731302,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 4096,
+   "bytes_per_token": 2.8276224274551645,
+   "bytes_per_token_noeos": 2.8293124468137627
+  },
+  "8192": {
+   "bytes": 47338081,
+   "tokens": 12838689,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 8192,
+   "bytes_per_token": 3.684273235969833,
+   "bytes_per_token_noeos": 3.687142900649747
+  },
+  "16384": {
+   "bytes": 47338081,
+   "tokens": 11198495,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 16384,
+   "bytes_per_token": 4.223410993179726,
+   "bytes_per_token_noeos": 4.227182402635354
+  },
+  "32768": {
+   "bytes": 47338081,
+   "tokens": 10326235,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 32768,
+   "bytes_per_token": 4.579818570301469,
+   "bytes_per_token_noeos": 4.584253699436435
+  },
+  "65536": {
+   "bytes": 47338081,
+   "tokens": 9853731,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 65536,
+   "bytes_per_token": 4.799206405770798,
+   "bytes_per_token_noeos": 4.804076851702162
+  },
+  "131072": {
+   "bytes": 47338081,
+   "tokens": 9606792,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 131072,
+   "bytes_per_token": 4.9224399363114015,
+   "bytes_per_token_noeos": 4.927563852740852
+  },
+  "262144": {
+   "bytes": 47338081,
+   "tokens": 9481554,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 262144,
+   "bytes_per_token": 4.987389946893838,
+   "bytes_per_token_noeos": 4.9926500444969255
+  },
+  "524288": {
+   "bytes": 47338081,
+   "tokens": 9418487,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 524288,
+   "bytes_per_token": 5.0207505191448005,
+   "bytes_per_token_noeos": 5.0260812591236785
+  }
+ },
+ "cbpe": {
+  "4096": {
+   "bytes": 47338081,
+   "tokens": 12636823,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2157,
+   "rows": 4096,
+   "bytes_per_token": 3.74308085121457,
+   "bytes_per_token_noeos": 3.7460428938507726
+  },
+  "8192": {
+   "bytes": 47338081,
+   "tokens": 10174553,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2622,
+   "rows": 8192,
+   "bytes_per_token": 4.648027360650978,
+   "bytes_per_token_noeos": 4.65259564719944
+  },
+  "16384": {
+   "bytes": 47338081,
+   "tokens": 8928041,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2622,
+   "rows": 16384,
+   "bytes_per_token": 5.296247913832572,
+   "bytes_per_token_noeos": 5.302180063913237
+  },
+  "32768": {
+   "bytes": 47338081,
+   "tokens": 8364028,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2622,
+   "rows": 32768,
+   "bytes_per_token": 5.652964260449093,
+   "bytes_per_token_noeos": 5.659722922974433
+  },
+  "65536": {
+   "bytes": 47338081,
+   "tokens": 8108350,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2620,
+   "rows": 65536,
+   "bytes_per_token": 5.830997801277353,
+   "bytes_per_token_noeos": 5.838189150690337
+  },
+  "131072": {
+   "bytes": 47338081,
+   "tokens": 7995976,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2591,
+   "rows": 131072,
+   "bytes_per_token": 5.912843231106364,
+   "bytes_per_token_noeos": 5.9202380047163725
+  },
+  "262144": {
+   "bytes": 47338081,
+   "tokens": 7944396,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2540,
+   "rows": 262144,
+   "bytes_per_token": 5.951184854261719,
+   "bytes_per_token_noeos": 5.958675901855849
+  },
+  "524288": {
+   "bytes": 47338081,
+   "tokens": 7917466,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2540,
+   "rows": 524288,
+   "bytes_per_token": 5.9714013279905584,
+   "bytes_per_token_noeos": 5.978943389210639
+  }
+ },
+ "superbpe_f0.9": {
+  "4096": {
+   "bytes": 47338081,
+   "tokens": 16145469,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 4096,
+   "bytes_per_token": 2.930158264052873,
+   "bytes_per_token_noeos": 2.9319731127042514
+  },
+  "8192": {
+   "bytes": 47338081,
+   "tokens": 11832847,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 8192,
+   "bytes_per_token": 3.997187585046062,
+   "bytes_per_token_noeos": 4.000565628880353
+  },
+  "16384": {
+   "bytes": 47338081,
+   "tokens": 9884243,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 16384,
+   "bytes_per_token": 4.784406548333208,
+   "bytes_per_token_noeos": 4.789246986339774
+  },
+  "32768": {
+   "bytes": 47338081,
+   "tokens": 8723709,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 32768,
+   "bytes_per_token": 5.420157804662372,
+   "bytes_per_token_noeos": 5.426370939241554
+  },
+  "65536": {
+   "bytes": 47338081,
+   "tokens": 7954147,
+   "docs": 10000,
+   "lossless_failures": 0,
+   "base_rows": 2753,
+   "rows": 65536,
+   "bytes_per_token": 5.943898448885989,
+   "bytes_per_token_noeos": 5.951371152682997
+  }
+ }
+}
