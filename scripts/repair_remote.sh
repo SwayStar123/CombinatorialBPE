@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Vocabulary repair (native/vocab_repair: no pretokenization, minimum-token encoding) on the
 # FineWeb-Edu setup of scripts/fineweb_vocab_remote.sh: one growth run writes a snapshot at every
-# size, a repair (swap) job starts on each snapshot as it appears, then every snapshot is evaluated.
+# size, a repair (swap) job starts on each snapshot as it appears (niced so growth keeps the cores),
+# then every snapshot is evaluated.
 #
 #     SWAP_ROUNDS=60 bash scripts/repair_remote.sh
 set -uo pipefail
@@ -10,7 +11,7 @@ GRID=${GRID:-4096,8192,16384,32768,65536,131072,262144,524288,1048576}
 TEXT=${TEXT:-data/fineweb/train.txt}
 ROUNDS=${SWAP_ROUNDS:-60}
 OUT=data/fineweb/tok/full/repair
-export RP_PROP=${RP_PROP:-0.1} RP_GAIN=${RP_GAIN:-0.5} RP_OPT=${RP_OPT:-1.0} RP_SWAP=${RP_SWAP:-0.05}
+export RP_PROP=${RP_PROP:-0.1} RP_GAIN=${RP_GAIN:-0.5} RP_OPT=${RP_OPT:-0.5} RP_SWAP=${RP_SWAP:-0.05}
 B=native/vocab_repair/target/release/vocab_repair
 log() { echo "[$(date +%H:%M:%S)] $*"; }
 
@@ -32,7 +33,7 @@ while true; do
     if [ -f $OUT/grow_$V.json ] && [[ " $started " != *" $V "* ]]; then
       started="$started $V"
       log "swap $V"
-      (RAYON_NUM_THREADS=24 $B swap $TEXT $OUT/grow_$V.json $OUT/repair_$V.json $ROUNDS \
+      (RAYON_NUM_THREADS=24 nice -n 10 $B swap $TEXT $OUT/grow_$V.json $OUT/repair_$V.json $ROUNDS \
         > logs/repair_swap_$V.log 2>&1; log "swap $V done: $(tail -1 logs/repair_swap_$V.log)") &
     fi
   done

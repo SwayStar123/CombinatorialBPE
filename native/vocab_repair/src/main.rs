@@ -22,6 +22,7 @@
 //!   vocab_repair swap TEXT SNAPSHOT.json OUT.json ROUNDS
 //!   vocab_repair eval VOCAB.json VAL.json            (VAL: JSON list of documents)
 //! env: RP_L (max token bytes, 64), RP_GROW (batch as a fraction of the learned size, 0.1),
+//!      RP_GROW_BIG (the fraction from RP_GROW_BIG_AT rows on: 0.25 from 16384),
 //!      RP_PROP (proposal sample, 0.05), RP_GAIN (gain sample, 0.2), RP_OPT (swap acceptance sample, 1.0),
 //!      RP_SWAP (max swaps per round as a fraction of the vocabulary, 0.02)
 use ahash::AHashMap;
@@ -29,6 +30,11 @@ use rayon::prelude::*;
 use std::io::Write;
 
 const NONE: u32 = u32::MAX;
+const SHARDS: usize = 64; // proposal maps are sharded by hash so merging and filtering run in parallel
+
+fn shard(s: &[u8]) -> usize {
+    (ahash::RandomState::with_seeds(1, 2, 3, 4).hash_one(s) >> 58) as usize
+}
 
 fn envf(k: &str, d: f64) -> f64 {
     std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
@@ -172,7 +178,7 @@ struct Acc {
     bytes: u64,
     usage: Vec<u64>,
     gains: Vec<u64>,
-    props: AHashMap<&'static [u8], u64>,
+    props: Vec<AHashMap<&'static [u8], u64>>,
 }
 
 struct Sweep<'a> {
@@ -190,7 +196,7 @@ fn sweep(text: &'static [u8], chunks: &[(usize, usize)], w: &Sweep) -> Acc {
         bytes: 0,
         usage: if w.usage { vec![0; w.nv] } else { vec![] },
         gains: w.cand.map_or(vec![], |(_, n)| vec![0; n]),
-        props: AHashMap::new(),
+        props: if w.propose { (0..SHARDS).map(|_| AHashMap::new()).collect() } else { vec![] },
     };
     chunks
         .par_iter()
@@ -232,7 +238,7 @@ fn sweep(text: &'static [u8], chunks: &[(usize, usize)], w: &Sweep) -> Acc {
                                 break;
                             }
                             let key: &'static [u8] = &text[a + st..a + en];
-                            *acc.props.entry(key).or_insert(0) += (k - 1) as u64;
+                            *acc.props[shard(key)].entry(key).or_insert(0) += (k - 1) as u64;
                         }
                     }
                 }
@@ -249,12 +255,14 @@ fn sweep(text: &'static [u8], chunks: &[(usize, usize)], w: &Sweep) -> Acc {
             for (a, b) in x.gains.iter_mut().zip(&y.gains) {
                 *a += b;
             }
-            if x.props.len() < y.props.len() {
-                std::mem::swap(&mut x.props, &mut y.props);
-            }
-            for (k, c) in y.props {
-                *x.props.entry(k).or_insert(0) += c;
-            }
+            x.props.par_iter_mut().zip(y.props.par_iter_mut()).for_each(|(a, b)| {
+                if a.len() < b.len() {
+                    std::mem::swap(a, b);
+                }
+                for (k, c) in b.drain() {
+                    *a.entry(k).or_insert(0) += c;
+                }
+            });
             x
         })
 }
@@ -340,13 +348,24 @@ fn candidates(
     maxlen: usize,
     usage: bool,
 ) -> (Vec<(&'static [u8], u64)>, Acc) {
+    let t0 = std::time::Instant::now();
     let a = sweep(text, prop, &Sweep { v, nv, usage: false, cand: None, propose: true, maxlen });
-    let mut props: Vec<(&'static [u8], u64)> = a.props.into_iter().filter(|(s, _)| v.get(s) == NONE).collect();
-    props.sort_unstable_by(|x, y| y.1.cmp(&x.1).then(x.0.cmp(y.0)));
-    props.truncate(m);
+    let t1 = t0.elapsed().as_secs_f64();
+    let mut props: Vec<(&'static [u8], u64)> =
+        a.props.into_par_iter().flat_map_iter(|sh| sh.into_iter().filter(|(s, _)| v.get(s) == NONE)).collect();
+    let by = |x: &(&'static [u8], u64), y: &(&'static [u8], u64)| y.1.cmp(&x.1).then(x.0.cmp(y.0));
+    if props.len() > m {
+        props.select_nth_unstable_by(m, by);
+        props.truncate(m);
+    }
+    props.par_sort_unstable_by(by);
     let cs: Vec<Vec<u8>> = props.iter().map(|(s, _)| s.to_vec()).collect();
     let ct = Trie::new(&cs);
+    let t2 = t0.elapsed().as_secs_f64();
     let b = sweep(text, gain, &Sweep { v, nv, usage, cand: Some((&ct, cs.len())), propose: false, maxlen });
+    if std::env::var("RP_TIME").is_ok() {
+        log(format!("  timing: propose {t1:.1}s, filter+trie {:.1}s, gains {:.1}s", t2 - t1, t0.elapsed().as_secs_f64() - t2));
+    }
     let mut out: Vec<(&'static [u8], u64)> = props.iter().zip(&b.gains).map(|(p, &g)| (p.0, g)).filter(|x| x.1 > 0).collect();
     out.sort_unstable_by(|x, y| y.1.cmp(&x.1).then(x.0.cmp(y.0)));
     (out, b)
@@ -361,6 +380,9 @@ fn grow(text_path: &str, outdir: &str, sizes: &[usize]) {
     let (text, chunks) = load_text(text_path);
     let maxlen = envf("RP_L", 64.0) as usize;
     let frac = envf("RP_GROW", 0.1);
+    // larger batches once the vocabulary is big: 0.25 costs ~0.2% at 16k and less above (measured)
+    let frac_big = envf("RP_GROW_BIG", 0.25);
+    let big_at = envf("RP_GROW_BIG_AT", 16384.0) as usize;
     let prop = sample(&chunks, envf("RP_PROP", 0.05), 1);
     let gain = sample(&chunks, envf("RP_GAIN", 0.2), 2);
     log(format!("{} bytes, {} chunks; proposals on {}, gains on {}; L {maxlen}, growth {frac}", text.len(), chunks.len(), prop.len(), gain.len()));
@@ -370,7 +392,8 @@ fn grow(text_path: &str, outdir: &str, sizes: &[usize]) {
     for &target in &sizes {
         while md.rows() < target {
             let cur = md.learned.len();
-            let b = ((cur as f64 * frac) as usize).max(64).min(target - md.rows());
+            let f = if md.rows() >= big_at { frac_big } else { frac };
+            let b = ((cur as f64 * f) as usize).max(64).min(target - md.rows());
             let toks = md.tokens();
             let v = Trie::new(&toks);
             let (cands, acc) = candidates(text, &v, toks.len(), &prop, &gain, 3 * b + 1000, maxlen, false);
@@ -418,6 +441,7 @@ fn swap(text_path: &str, snap: &str, out: &str, rounds: usize) {
         let (cands, acc) = candidates(text, &v, toks.len(), &prop, &gain, 4 * cap + 1000, maxlen, true);
         // removal loss of each learned token: usage x (tokens it needs without itself - 1)
         let mut loss: Vec<(u64, usize)> = (0..md.learned.len())
+            .into_par_iter()
             .map(|k| {
                 let t = 256 + k;
                 let u = acc.usage[t];
