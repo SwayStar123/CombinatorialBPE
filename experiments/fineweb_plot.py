@@ -88,6 +88,7 @@ def main():
     ap.add_argument("--out", default="fineweb_vocab")
     a = ap.parse_args()
     res = json.load(open(os.path.join(ROOT, "results", f"fineweb_vocab_{a.tag}.json")))
+    res = {k: v for k, v in res.items() if not k.endswith("_f1.0")}  # casing-only ablation: table/README only
     order = sorted(res, key=lambda n: list(STYLE).index(n.split("_f")[0]) + (0.5 if n.endswith("f1.0") else 0))
     fits, curves = {}, {}
     for name in order:
@@ -214,8 +215,8 @@ def main():
              f"Trained on the first 2B characters of sample/10BT (all but the last shard); evaluated on the first "
              f"{docs['docs']:,} documents of the last shard ({docs['bytes']:,} bytes) with one EOS token per document. "
              "V counts every embedding row (Combinatorial: variations + prefixes + cores + suffixes) plus EOS. "
-             "Super variants learn cross-word merges after t = f·V rows (f = 0.9 unless noted); the casing-only "
-             "variant has stored spellings and Title but no cross-word merges. B interpolates between measured sizes.", 215),
+             "Super variants learn cross-word merges after t = f·V rows (f = 0.9 unless noted). "
+             "B interpolates between measured sizes.", 215),
              fontsize=8.5, color=INK2, va="bottom")
     fig.subplots_adjust(left=0.06, right=0.97, top=0.93, bottom=0.115)
     for ext in ("svg", "png"):
