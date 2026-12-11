@@ -88,7 +88,8 @@ def main():
     ap.add_argument("--out", default="fineweb_vocab")
     a = ap.parse_args()
     res = json.load(open(os.path.join(ROOT, "results", f"fineweb_vocab_{a.tag}.json")))
-    res = {k: v for k, v in res.items() if not k.endswith("_f1.0")}  # casing-only ablation: table/README only
+    # casing-only and stage-2 rule ablations are not drawn here (see fineweb_rules_plot.py)
+    res = {k: v for k, v in res.items() if not k.endswith("_f1.0") and k.count("_") < 2}
     order = sorted(res, key=lambda n: list(STYLE).index(n.split("_f")[0]) + (0.5 if n.endswith("f1.0") else 0))
     fits, curves = {}, {}
     for name in order:
