@@ -40,8 +40,10 @@ def style(name):
     base = name.split("_f")[0]
     lab, col = STYLE[base]
     if "_f" in name and base != "cbpe":
-        f = float(name.split("_f")[1])
+        f = float(name.split("_f")[1].split("_")[0])
         lab += " (casing only, no cross-word)" if f == 1.0 and base == "supercbpe" else f" (t = {f:.0%} of V)"
+    if name.endswith("_numban"):
+        lab += ", numbers banned"
     return lab, col
 
 
@@ -90,10 +92,15 @@ def main():
     res = json.load(open(os.path.join(ROOT, "results", f"fineweb_vocab_{a.tag}.json")))
     # the super methods are drawn with the default stage-2 rules (digits: numbers may join phrases);
     # casing-only and the other rule ablations are not drawn here (see fineweb_rules_plot.py)
+    # the earlier runs that banned numbers from phrases are drawn thin for comparison (t = 90% only)
     for m in ("superbpe", "supercbpe"):
-        if f"{m}_f0.9_digits" in res:
-            res[f"{m}_f0.9"] = res[f"{m}_f0.9_digits"]
-    res = {k: v for k, v in res.items() if not k.endswith("_f1.0") and k.count("_") < 2 and "cap2000" not in k}
+        for f in ("0.9", "0.5"):
+            if f"{m}_f{f}_digits" in res:
+                if f == "0.9" and f"{m}_f{f}" in res:
+                    res[f"{m}_f{f}_numban"] = res[f"{m}_f{f}"]
+                res[f"{m}_f{f}"] = res[f"{m}_f{f}_digits"]
+    res = {k: v for k, v in res.items() if not k.endswith("_f1.0") and "cap2000" not in k
+           and (k.count("_") < 2 or k.endswith("_numban"))}
     order = sorted(res, key=lambda n: list(STYLE).index(n.split("_f")[0]) + (0.5 if n.endswith("f1.0") else 0))
     fits, curves = {}, {}
     for name in order:
@@ -102,7 +109,7 @@ def main():
         rho = np.array([p[1] for p in pts], float)
         V0 = pts[0][2] or 2753
         curves[name] = (Vs, rho)
-        if len(Vs) >= 5:
+        if len(Vs) >= 5 and not name.endswith("_numban"):
             fits[name] = fit(Vs, rho, V0)
 
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10.5, "axes.edgecolor": INK3,
@@ -126,6 +133,12 @@ def main():
         for sp in ("top", "right"):
             axis.spines[sp].set_visible(False)
 
+    for name in [n for n in order if n.endswith("_numban")]:
+        lab, col = style(name)
+        Vs, rho = curves[name]
+        ax.plot(Vs, rho, "o--", color=col, lw=1.2, ms=3.5, mfc="white", alpha=0.75, label=lab, zorder=2)
+        ax.annotate(f"{rho[-1]:.2f}", (Vs[-1], rho[-1]), xytext=(-5, -13), textcoords="offset points",
+                    ha="right", fontsize=8, color=col, alpha=0.85)
     for name in main:
         lab, col = style(name)
         Vs, rho = curves[name]
@@ -155,7 +168,9 @@ def main():
     ax.set_ylabel("bytes per token, held-out FineWeb-Edu")
     ax.set_title("A   Bytes per token vs vocabulary size (dotted: fit ρ∞ − c·(V − V0 + vs)^−κ)", loc="left",
                  fontsize=12, color=INK, fontweight="bold")
-    ax.legend(frameon=False, loc="upper left", fontsize=10)
+    h, l = ax.get_legend_handles_labels()
+    k = sorted(range(len(l)), key=lambda i: l[i].endswith("numbers banned"))  # thin comparison lines last
+    ax.legend([h[i] for i in k], [l[i] for i in k], frameon=False, loc="upper left", fontsize=10)
 
     # B: rows needed to match standard BPE's compression
     bVs, brho = curves["bpe"]
@@ -220,7 +235,8 @@ def main():
              f"Trained on the first 2B characters of sample/10BT (all but the last shard); evaluated on the first "
              f"{docs['docs']:,} documents of the last shard ({docs['bytes']:,} bytes) with one EOS token per document. "
              "V counts every embedding row (Combinatorial: variations + prefixes + cores + suffixes) plus EOS. "
-             "Super variants learn cross-word merges after t = f·V rows (f = 0.9 unless noted). "
+             "Super variants learn cross-word merges after t = f·V rows (f = 0.9 unless noted); numbers may join "
+             "cross-word phrases unless marked \"numbers banned\". "
              "B interpolates between measured sizes.", 215),
              fontsize=8.5, color=INK2, va="bottom")
     fig.subplots_adjust(left=0.06, right=0.97, top=0.93, bottom=0.115)
