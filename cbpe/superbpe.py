@@ -62,9 +62,10 @@ def split_gap(g: str) -> tuple[str, str]:
 
 
 START, END = 1, 2  # flags: this symbol starts / ends at a word (pretoken / unit) boundary
-# see native/super_bpe: cap4 / colon / whole restrict stage-2 merges ("whole" also when encoding);
-# digits lets digit words join phrases (counting and encoding)
-RULES = ("cap4", "colon", "whole", "digits")
+# stage-2 rules (native/super_bpe, SUPER_RULES): "digits" lets numbers join phrases (counting and
+# encoding); "whole" lets a cross-word merge join only complete words (training and encoding)
+RULES = ("whole", "digits")
+DEFAULT_RULES = ("digits",)
 
 
 def word_flags(n: int) -> list:
@@ -115,7 +116,7 @@ def _ranks2(merges2, n_before):
 class SuperBPE:
     """Vocabulary: [256 bytes] + alphabet + stage-1 merges + stage-2 merges (+ EOS, not stored)."""
 
-    def __init__(self, stage1: CharBPE, merges2: list, transition: int, rules=()):
+    def __init__(self, stage1: CharBPE, merges2: list, transition: int, rules=DEFAULT_RULES):
         self.rules = tuple(rules)
         self.whole = "whole" in self.rules
         self.joinable = JOINABLE_DIGITS if "digits" in self.rules else JOINABLE
@@ -237,7 +238,7 @@ class SuperCombinatorialBPE:
     N_VAR = 5
 
     def __init__(self, stage1: CharBPE, merges2: list, prefixes, suffixes, spelling: dict, transition: int,
-                 rules=()):
+                 rules=DEFAULT_RULES):
         self.rules = tuple(rules)
         self.whole = "whole" in self.rules
         self.digits = "digits" in self.rules

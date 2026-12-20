@@ -432,38 +432,16 @@ fn key(a: u32, b: u32, g: u32) -> u64 {
 const START: u8 = 1; // this symbol occurrence starts at the start of a word (pretoken / unit)
 const END: u8 = 2; // ... ends at the end of a word
 
-/// SUPER_RULES (comma list): cap4 = at most 4 words per token; colon = no token containing ": ";
-/// whole = a cross-word merge only joins complete words (both sides start and end at word bounds)
-struct Rules {
-    max_words: usize,
-    colon: bool,
-    whole: bool,
-}
-
-impl Rules {
-    fn from_env() -> Rules {
-        let v = std::env::var("SUPER_RULES").unwrap_or_default();
-        let has = |r: &str| v.split(',').any(|x| x == r);
-        Rules { max_words: if has("cap4") { 4 } else { usize::MAX }, colon: has("colon"), whole: has("whole") }
-    }
-    /// rules that depend only on the merged string
-    fn string_ok(&self, s: &str) -> bool {
-        if self.colon && s.contains(": ") {
-            return false;
-        }
-        if self.max_words < usize::MAX
-            && s.split_whitespace().filter(|w| w.chars().any(|c| c.is_alphanumeric())).count() > self.max_words
-        {
-            return false;
-        }
-        true
-    }
+/// SUPER_RULES (comma list) "whole": a cross-word merge only joins complete words (both sides start
+/// and end at word bounds), checked per occurrence
+fn whole_rule() -> bool {
+    std::env::var("SUPER_RULES").unwrap_or_default().split(',').any(|x| x == "whole")
 }
 
 fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra: Option<&str>) {
     let t0 = std::time::Instant::now();
-    let rules = Rules::from_env();
-    eprintln!("rules: max_words {} colon {} whole {}", rules.max_words, rules.colon, rules.whole);
+    let whole = whole_rule();
+    eprintln!("rules: whole {whole}");
     let cbpe = mode == "cbpe";
     let s1 = Stage1::load(stage1);
     let words = read_str_table(&format!("{prefix}.words.str"));
@@ -531,9 +509,7 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
     assert!(n1 + n_new < (1 << 21));
 
     // may the pair ending at position i be merged here? (the whole-words rule is per occurrence)
-    let whole = rules.whole;
     let occ_ok = move |g: u16, fl: u8, fr: u8| !whole || g == 0 || (fl & START != 0 && fr & END != 0);
-    let mut banned: FMap<u64, ()> = FMap::default();
     let mut pc: FMap<u64, i64> = FMap::default();
     let mut wh: FMap<u64, Vec<u32>> = FMap::default();
     for c in 0..if n_new > 0 { start.len() } else { 0 } {
@@ -569,12 +545,6 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
         let (a, b, g) = ((k >> 43) as u32, ((k >> 22) & ((1 << 21) - 1)) as u32, (k & ((1 << 22) - 1)) as u32);
         let z = sym_str.len() as u32;
         let merged = format!("{}{}{}", sym_str[a as usize], gap_strs[g as usize], sym_str[b as usize]);
-        if !rules.string_ok(&merged) {
-            pc.remove(&k);
-            wh.remove(&k);
-            banned.insert(k, ());
-            continue;
-        }
         sym_str.push(merged);
         merges.push((a, b, g, cur));
         if merges.len() % 10000 == 0 {
@@ -625,9 +595,6 @@ fn stage2(mode: &str, prefix: &str, stage1: &str, n_new: usize, out: &str, extra
                     continue;
                 }
                 let kk = key(x, y, gy as u32);
-                if banned.contains_key(&kk) {
-                    continue;
-                }
                 *touched.entry(kk).or_insert(0) += f;
                 if x == z || y == z {
                     let v = wh.entry(kk).or_default();

@@ -5,7 +5,7 @@ merges or affixes: 256 bytes + alphabet + variations + EOS; v_s >= 0 fitted), an
 standard-BPE size, how many rows each tokenizer needs for the same bytes per token.
 
     python experiments/fineweb_plot.py [--tag full]
-    -> figures/fineweb_vocab.svg / .png, results/fineweb_vocab_<tag>_fit.json
+    -> figures/fineweb_vocab.svg, results/fineweb_vocab_<tag>_fit.json
 """
 import argparse
 import json
@@ -41,7 +41,7 @@ def style(name):
     lab, col = STYLE[base]
     if "_f" in name and base != "cbpe":
         f = float(name.split("_f")[1].split("_")[0])
-        lab += " (casing only, no cross-word)" if f == 1.0 and base == "supercbpe" else f" (t = {f:.0%} of V)"
+        lab += f" (t = {f:.0%} of V)"
     return lab, col
 
 
@@ -89,13 +89,12 @@ def main():
     a = ap.parse_args()
     res = json.load(open(os.path.join(ROOT, "results", f"fineweb_vocab_{a.tag}.json")))
     # the super methods are drawn with the default stage-2 rules (digits: numbers may join phrases);
-    # casing-only and the other rule ablations are not drawn here (see fineweb_rules_plot.py)
+    # the rule ablations are not drawn here (see fineweb_rules_plot.py)
     for m in ("superbpe", "supercbpe"):
-        for f in ("0.9", "0.5"):
-            if f"{m}_f{f}_digits" in res:
-                res[f"{m}_f{f}"] = res[f"{m}_f{f}_digits"]
-    res = {k: v for k, v in res.items() if not k.endswith("_f1.0") and "cap2000" not in k and k.count("_") < 2}
-    order = sorted(res, key=lambda n: list(STYLE).index(n.split("_f")[0]) + (0.5 if n.endswith("f1.0") else 0))
+        if f"{m}_f0.9_digits" in res:
+            res[f"{m}_f0.9"] = res[f"{m}_f0.9_digits"]
+    res = {k: v for k, v in res.items() if k in MAIN}
+    order = sorted(res, key=lambda n: list(STYLE).index(n.split("_f")[0]))
     fits, curves = {}, {}
     for name in order:
         pts = sorted((int(V), r[a.metric], r.get("base_rows")) for V, r in res[name].items())
@@ -193,7 +192,7 @@ def main():
     bx.set_ylabel("× fewer rows for the same bytes per token")
     bx.set_title("B   Rows needed to match standard BPE", loc="left", fontsize=12, color=INK, fontweight="bold")
 
-    # C: gain over standard BPE at the same V, all variants
+    # C: gain over standard BPE at the same V
     bmap = dict(zip(bVs, brho))
     for name in order:
         if name == "bpe":
@@ -203,9 +202,7 @@ def main():
         g = [(V, 100 * (r / bmap[V] - 1)) for V, r in zip(Vs, rho) if V in bmap]
         if not g:
             continue
-        ls = "-" if name in MAIN else ("--" if name.endswith("f0.5") else ":")
-        cx.plot([x for x, _ in g], [y for _, y in g], "o" + ls, color=col, lw=2 if name in MAIN else 1.6, ms=4.5,
-                label=lab, mfc=col if name in MAIN else "white")
+        cx.plot([x for x, _ in g], [y for _, y in g], "o-", color=col, lw=2, ms=4.5, label=lab)
     cx.axhline(0, color=INK3, lw=1)
     xfmt(cx, [t for t in ticks if t <= bVs.max()])
     cx.set_xlabel("vocabulary size V")
@@ -221,13 +218,12 @@ def main():
              f"Trained on the first 2B characters of sample/10BT (all but the last shard); evaluated on the first "
              f"{docs['docs']:,} documents of the last shard ({docs['bytes']:,} bytes) with one EOS token per document. "
              "V counts every embedding row (Combinatorial: variations + prefixes + cores + suffixes) plus EOS. "
-             "Super variants learn cross-word merges after t = f·V rows (f = 0.9 unless noted); numbers may join "
+             "Super variants learn cross-word merges after t = 0.9·V rows; numbers may join "
              "cross-word phrases. "
              "B interpolates between measured sizes.", 215),
              fontsize=8.5, color=INK2, va="bottom")
     fig.subplots_adjust(left=0.06, right=0.97, top=0.93, bottom=0.115)
-    for ext in ("svg", "png"):
-        fig.savefig(os.path.join(ROOT, "figures", f"{a.out}.{ext}"), dpi=160)
+    fig.savefig(os.path.join(ROOT, "figures", f"{a.out}.svg"))
     json.dump({"fits": fits, "rows_ratio_vs_bpe": out_ratio},
               open(os.path.join(ROOT, "results", f"fineweb_vocab_{a.tag}_fit.json"), "w"), indent=1)
     for n, p in fits.items():

@@ -169,15 +169,17 @@ SuperBPE's two-stage curriculum, applied to the core only:
 - **Stage 1** (the first t = f·V rows) is the normal restricted trainer. Prefixes and suffixes are
   runs of symbols, and cores are single words.
 - **Stage 2** learns the remaining V − t core merges across word boundaries. A cross-word merge joins
-  two letter words and the gap between them. The gap is the left word's suffix plus the right word's
+  two words and the gap between them. The gap is the left word's suffix plus the right word's
   prefix, and it must match ` ?P? ?`: at most one punctuation character, one space on each side, and
-  not two spaces in a row. So `of the`, `United States of America`, `e.g., the` and `well-known` can
-  become single cores. Digits, newlines and runs of spaces or punctuation never merge across words.
-  Prefixes and suffixes stay symbol-only.
+  not two spaces in a row. So `of the`, `United States of America`, `e.g., the`, `well-known`,
+  `in 1912`, `19th century` and `(p < 0.001)` can become single cores. Newlines and runs of spaces or
+  punctuation never merge across words. Prefixes and suffixes stay symbol-only.
 - **Casing:** cores are learned case-folded. Each core stores the spelling that covers the most
   occurrences (`iPhone`, `United States`, `of the`). There are five variations: as stored, Capitalised,
   UPPER, lower, and Title, which capitalises every word (`New York City`). A piece that no variation
   matches falls back to its merge parents, then to bytes. Decoding is lossless.
+- **Affixes** are chosen by the learned affix/core split with no cap on their number; a candidate
+  needs at least 10 occurrences. On FineWeb-Edu that gives 3,096 prefixes and 2,288 suffixes at 1M.
 - The Rust trainer `native/super_bpe` does the counting and stage-2 merges for both SuperBPE and
   Super Combinatorial BPE.
 
@@ -186,21 +188,22 @@ SuperBPE's two-stage curriculum, applied to the core only:
 **Setup.** Training text is the first 2,000,000,000 characters of FineWeb-Edu `sample/10BT`, from all
 but the last shard. Evaluation uses the first 10,000 documents of the last shard (47,338,081 bytes),
 with one EOS token per document. V counts every embedding row, EOS included. All tokenizers use
-min_char_freq = 20 and 256 byte-fallback rows. All 59 tokenizers decode the evaluation set losslessly.
-The BPE numbers reproduce the reference run (64k: 4.799). The table shows bytes per token with EOS;
-`results/fineweb_vocab_full.json` also has the numbers without EOS.
+min_char_freq = 20 and 256 byte-fallback rows, and all decode the evaluation set losslessly. The BPE
+numbers reproduce the reference run (64k: 4.799). The table shows bytes per token with EOS;
+`results/fineweb_vocab_full.json` also has the numbers without EOS. Both cross-word methods use
+t = 0.9V.
 
-| V | BPE | SuperBPE t=0.9V | SuperBPE t=0.5V | Comb. BPE | Super Comb. t=0.9V | Super Comb. t=0.5V | Super Comb., casing only |
-|---|---|---|---|---|---|---|---|
-| 4k | 2.828 | 2.930 | – | 3.743 | 3.971 | – | 3.743 |
-| 8k | 3.684 | 3.997 | 3.999 | 4.648 | 4.996 | 5.091 | 4.648 |
-| 16k | 4.223 | 4.784 | 4.826 | 5.296 | 5.981 | 6.027 | 5.297 |
-| 32k | 4.580 | 5.420 | 5.559 | 5.653 | 6.690 | 6.897 | 5.655 |
-| 64k | 4.799 | 5.944 | 6.237 | 5.831 | 7.221 | 7.664 | 5.835 |
-| 128k | 4.922 | 6.390 | 6.870 | 5.913 | 7.661 | 8.347 | 5.918 |
-| 256k | 4.987 | 6.790 | 7.441 | 5.951 | 8.075 | 8.932 | 5.958 |
-| 512k | 5.021 | 7.175 | 7.950 | 5.971 | 8.500 | 9.476 | 5.979 |
-| 1M | 5.038 | 7.564 | – | 5.982 | 8.946 | – | 5.990 |
+| V | BPE | SuperBPE | Comb. BPE | Super Comb. BPE |
+|---|---|---|---|---|
+| 4k | 2.828 | 2.930 | 3.744 | 3.972 |
+| 8k | 3.684 | 4.001 | 4.648 | 4.997 |
+| 16k | 4.223 | 4.793 | 5.296 | 5.983 |
+| 32k | 4.580 | 5.436 | 5.653 | 6.694 |
+| 64k | 4.799 | 5.968 | 5.831 | 7.230 |
+| 128k | 4.922 | 6.426 | 5.913 | 7.680 |
+| 256k | 4.987 | 6.843 | 5.951 | 8.108 |
+| 512k | 5.021 | 7.248 | 5.972 | 8.549 |
+| 1M | 5.038 | 7.659 | 5.982 | 9.017 |
 
 What the run shows:
 
@@ -211,21 +214,47 @@ What the run shows:
   about 0.4 bytes per token for every doubling of V between 128k and 1M. Their fitted ρ∞ is an
   extrapolation, so the figure shows the slope instead.
 - **Super Combinatorial BPE compresses best at every V.** It beats SuperBPE by 18 to 36%, and BPE
-  by 36 to 78%. It reaches BPE's compression with 3.4× fewer rows at 16k, 9.1× at 64k and 124× at 1M.
-  At 64k it gives 7.22 bytes per token, against 5.94 for SuperBPE and 4.80 for BPE.
-- **An earlier transition compresses more.** t = 0.5V beats t = 0.9V for both cross-word methods.
-  The SuperBPE paper found t ≈ 0.9V best for downstream quality, though, and higher compression
-  does not mean a better language model.
-- **Learned casing alone barely helps.** With stored spellings and Title but no cross-word merges
-  (f = 1.0), the tokenizer matches plain Combinatorial BPE within 0.1%.
-- **The gains come from multi-word tokens.** Super variants put whole phrases in one token, which
-  SuperBPE showed can help or hurt depending on the model and task. These are compression numbers,
-  not language-model results.
+  by 36 to 79%. It reaches BPE's compression with 3.4× fewer rows at 16k, 9.1× at 64k and 124× at 1M.
+- **The gains come from multi-word tokens.** These are compression numbers, not language-model
+  results; SuperBPE showed that multi-word tokens can help or hurt depending on the model and task.
 
-Reproduce with `scripts/fineweb_vocab_remote.sh`. It downloads the data, trains all 59 tokenizers
-and evaluates them. It ran on a rented 64-core, 252 GB machine, with the stage-2 jobs in parallel. Then plot with `python experiments/fineweb_plot.py --tag full`. The trained tokenizers
-(`data/fineweb/tok/full/*.json`, loadable with `cbpe.tokenizers.load`) are archived in the project's
-R2 bucket under `combinatorialbpe/fineweb_vocab_scaling/fineweb_tokenizers.tar.gz` (83 MB, with SHA256SUMS).
+**Stage-2 rules.** `SUPER_RULES` (or `--rules`) picks them; the default is `digits`.
+
+- `digits`: numbers may join phrases (`in 2010`, `type 2 diabetes`, `95% CI`). It helps more as V
+  grows: +1.26% bytes per token for SuperBPE and +0.79% for Super Combinatorial BPE at 1M, and
+  nothing at 4k. A word can take the first group of a number (`and 6` `,` `000`).
+- `whole`: a cross-word merge may only join complete words, so no `ing the` or `ed a` tokens. It cuts
+  the share of mid-word cross-word tokens from 7–9% to about 0.1% at 8k. It costs 0.5–1.3% at 4–8k
+  and under 0.05% from 64k on.
+- SuperBPE's own limits (at most 4 words per token, no `: `) cost at most 0.14% at 1M and are not
+  implemented.
+
+![Stage-2 rules](figures/fineweb_rules.svg)
+
+**What the tokens look like.** `experiments/show_tokens.py` draws one box per token, with prefixes
+grey, suffixes amber, cores shaded by the number of words, and a dot for a case variation. At 1M, on
+a Titanic article and on a statistics-heavy abstract, with numbers banned from phrases (top) and
+allowed (bottom):
+
+![Super Combinatorial BPE at 1M](figures/tokens_1m_digits_passage.png)
+![Super Combinatorial BPE at 1M, numbers](figures/tokens_1m_digits_numeric.png)
+
+An earlier transition (t = 0.5V) compresses about 11% more at 512k. It also adds names and common
+phrases (`The Scarlet Letter`, `Salem Witch Trials`), but it memorises boilerplate sentences whole
+and splits rarer words (`recuper` `ator`). The SuperBPE paper found t ≈ 0.8–0.9V best downstream.
+These two figures show t = 0.9V (top) and t = 0.5V (bottom) at 512k on the held-out texts where they
+differ most:
+
+![t = 0.9V vs 0.5V, boilerplate](figures/tokens_t05_vs_t09_boiler.png)
+![t = 0.9V vs 0.5V, prose](figures/tokens_t05_vs_t09_prose.png)
+
+**Reproduce** with `scripts/fineweb_vocab_remote.sh`. It downloads the data, trains every method and
+size with the default rules and evaluates them; it ran on a rented 64-core, 252 GB machine. Then plot
+with `python experiments/fineweb_plot.py` and `python experiments/fineweb_rules_plot.py`. The trained
+tokenizers (`data/fineweb/tok/full/*.json`, loadable with `cbpe.tokenizers.load`) are archived with
+SHA256SUMS in the project's R2 bucket under `combinatorialbpe/fineweb_vocab_scaling/`: the current
+Combinatorial and Super Combinatorial BPE in `uncapped_affixes/`, SuperBPE with numbers joining in
+`digits_ablation/`, and the rule ablations in `rules_ablation/`.
 
 ## Unrestricted trainer (experimental)
 

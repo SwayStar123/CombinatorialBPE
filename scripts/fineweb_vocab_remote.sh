@@ -5,7 +5,7 @@
 #
 #     bash scripts/fineweb_vocab_remote.sh [PARALLEL_JOBS]
 #
-# VARIANTS="f:rules ..." (e.g. "0.9:cap4,colon 0.9:whole") trains and evaluates only those stage-2
+# VARIANTS="f:rules ..." (e.g. "0.9:whole,digits 0.9:none") trains and evaluates only those stage-2
 # rule variants of superbpe and supercbpe (plus BPE, which SuperBPE's stage 1 needs), on the full grid.
 # BASE (default bpe,cbpe; bpe with VARIANTS) and SUPER (default "superbpe supercbpe") pick the methods;
 # FRESH=1 starts from an empty results file (else sizes already in the committed results are skipped).
@@ -29,8 +29,7 @@ fi
 [ "${FRESH:-0}" = 1 ] && rm -f results/fineweb_vocab_full.json
 SUPER=${SUPER:-superbpe supercbpe}
 log "count"
-python experiments/fineweb_vocab.py count --tag full --text data/fineweb/train.txt --rules none 2>&1 | grep -v "^  "
-# digits join phrases (the default rule): separate chunk / phrase counts
+# plain counts plus the digits counts the default rule needs (numbers join phrases)
 python experiments/fineweb_vocab.py count --tag full --text data/fineweb/train.txt --rules digits 2>&1 | grep -v "^  "
 log "bpe, restricted cbpe, shared pass 1"
 python experiments/fineweb_vocab.py pass1 --tag full --sizes $GRID --vmax $VMAX
@@ -45,8 +44,7 @@ for V in 1048576 524288 262144 131072 65536 32768 16384 8192 4096; do
     for v in $VARIANTS; do for m in $SUPER; do jobs+=("$m ${v%%:*} $V ${v#*:}"); done; done
     continue
   fi
-  jobs+=("superbpe 0.9 $V" "supercbpe 0.9 $V" "supercbpe 1.0 $V")
-  [ $V -ge 8192 ] && [ $V -le 524288 ] && jobs+=("superbpe 0.5 $V" "supercbpe 0.5 $V")
+  jobs+=("superbpe 0.9 $V" "supercbpe 0.9 $V")
 done
 log "training ${#jobs[@]} jobs, $P at a time"
 printf '%s\n' "${jobs[@]}" | xargs -P "$P" -L 1 bash -c '
@@ -60,10 +58,7 @@ python experiments/fineweb_vocab.py eval --tag full --sizes $GRID --methods $BAS
 for v in ${VARIANTS:-}; do
   python experiments/fineweb_vocab.py eval --tag full --sizes $GRID --methods ${SUPER// /,} --f ${v%%:*} --rules ${v#*:} 2>&1 | grep "V="
 done
-[ -z "${VARIANTS:-}" ] && for f in 0.9 0.5; do
-  python experiments/fineweb_vocab.py eval --tag full --sizes $GRID --methods superbpe,supercbpe --f $f 2>&1 | grep "V="
-done
-[ -z "${VARIANTS:-}" ] && python experiments/fineweb_vocab.py eval --tag full --sizes $GRID --methods supercbpe --f 1.0 2>&1 | grep "V="
+[ -z "${VARIANTS:-}" ] && python experiments/fineweb_vocab.py eval --tag full --sizes $GRID --methods superbpe,supercbpe --f 0.9 2>&1 | grep "V="
 echo RESULTS_BEGIN
 python -c "import json; print(json.dumps(json.load(open('results/fineweb_vocab_full.json'))))"
 echo RESULTS_END

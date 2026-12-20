@@ -20,7 +20,6 @@ TEXT = TRAIN + ("The United States of America is in North America. the United St
                 "THE UNITED STATES OF AMERICA. iPhone and iPhone users; an IPHONE. Of The People. "
                 "Note: the answer is one of the most important things. Q: the question. walking the dog, "
                 "talking the talk. 3D printing in the 19th century used 10mg of 1,000 things in 2019. " * 40)
-RULED = ("cap4", "colon", "whole")
 SIZES = [520, 600]
 
 
@@ -33,21 +32,17 @@ def toks(tmp_path_factory):
     (d / "train.txt").write_text(TEXT, encoding="utf-8")
     for mode in ("bpe", "cbpe"):
         subprocess.run([BIN, "count", mode, str(d / "train.txt"), fv.cnt("t", mode)], check=True)
-    fv.train_superbpe("t", SIZES, 0.8)
-    fv.train_cbpe("t", SIZES)
-    fv.train_supercbpe("t", SIZES, 0.8)
-    fv.train_supercbpe("t", SIZES, 1.0)
-    fv.train_superbpe("t", SIZES, 0.8, RULED)
-    fv.train_supercbpe("t", SIZES, 0.8, RULED)
-    for mode in ("bpe", "cbpe"):
         subprocess.run([BIN, "count", mode, str(d / "train.txt"), fv.cnt("t", mode, ("digits",))], check=True,
                        env={**os.environ, "SUPER_RULES": "digits"})
-    fv.train_superbpe("t", SIZES, 0.8, ("digits",))
-    fv.train_supercbpe("t", SIZES, 0.8, ("digits",))
+    fv.train_cbpe("t", SIZES)
+    for rules in ((), ("whole",), ("digits",)):
+        fv.train_superbpe("t", SIZES, 0.8, rules)
+        fv.train_supercbpe("t", SIZES, 0.8, rules)
+    fv.train_supercbpe("t", SIZES, 1.0, ())
     out = {}
     for V in SIZES:
-        for name in ("superbpe_f0.8", "cbpe", "supercbpe_f0.8", "supercbpe_f1.0", "superbpe_f0.8_cap4-colon-whole",
-                     "supercbpe_f0.8_cap4-colon-whole", "superbpe_f0.8_digits", "supercbpe_f0.8_digits"):
+        for name in ("superbpe_f0.8", "cbpe", "supercbpe_f0.8", "supercbpe_f1.0", "superbpe_f0.8_whole",
+                     "supercbpe_f0.8_whole", "superbpe_f0.8_digits", "supercbpe_f0.8_digits"):
             out[name, V] = load(os.path.join(fv.tokdir("t"), f"{name}_{V}.json"))
     return out
 
@@ -121,15 +116,10 @@ def _cross_tokens(t, text):
 
 
 @needs_bin
-def test_rules(toks):
-    """cap4: at most 4 words per token; colon: no ': '; whole: cross-word tokens are complete words"""
-    for name in ("superbpe_f0.8_cap4-colon-whole", "supercbpe_f0.8_cap4-colon-whole"):
+def test_whole_rule(toks):
+    """whole: cross-word tokens are complete words"""
+    for name in ("superbpe_f0.8_whole", "supercbpe_f0.8_whole"):
         t = toks[name, 600]
-        strs = [t.stored(i) for i in range(len(t.vocab))] if hasattr(t, "stored") else t.vocab
-        for v in strs:
-            if isinstance(v, str):
-                assert ": " not in v, (name, v)
-                assert len([w for w in v.split() if any(c.isalnum() for c in w)]) <= 4, (name, v)
         cross = _cross_tokens(t, TEXT)
         assert cross, name
         bad = [c for c in cross if c[1] or c[2]]

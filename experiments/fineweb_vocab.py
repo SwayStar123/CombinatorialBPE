@@ -30,7 +30,7 @@ ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, ROOT)
 from cbpe import load  # noqa: E402
 from cbpe.bpe import N_BYTES, CharBPE  # noqa: E402
-from cbpe.superbpe import RULES, SuperBPE, SuperCombinatorialBPE, choose_spelling  # noqa: E402
+from cbpe.superbpe import DEFAULT_RULES, RULES, SuperBPE, SuperCombinatorialBPE, choose_spelling  # noqa: E402
 from cbpe.tokenizers import CAMEL_SPLIT, CombinatorialBPE, StandardBPE, fold_char  # noqa: E402
 
 DATA = os.path.join(ROOT, "data", "fineweb")
@@ -117,7 +117,7 @@ def stage1_json(path, core: CharBPE):
 
 
 def variant(m, f, rules):
-    """result / file name of a super variant: superbpe_f0.9, supercbpe_f0.9_cap4-colon, ..."""
+    """result / file name of a super variant: superbpe_f0.9, supercbpe_f0.9_digits, supercbpe_f0.9_whole-digits"""
     return f"{m}_f{f}" + (f"_{'-'.join(rules)}" if rules else "")
 
 
@@ -125,7 +125,7 @@ def stage2_env(rules):
     return {**os.environ, "SUPER_RULES": ",".join(rules)}
 
 
-def train_superbpe(tag, sizes, f, rules=()):
+def train_superbpe(tag, sizes, f, rules=DEFAULT_RULES):
     bpe_max = train_bpe(tag, sizes)
     for V in sizes:
         out = os.path.join(tokdir(tag), f"{variant('superbpe', f, rules)}_{V}.json")
@@ -193,7 +193,7 @@ def train_cbpe(tag, sizes):
         log(f"cbpe V={V}: {tok.sizes}")
 
 
-def train_supercbpe(tag, sizes, f, rules=()):
+def train_supercbpe(tag, sizes, f, rules=DEFAULT_RULES):
     counts = cbpe_counts(tag, split_camel=False)
     words, pre, suf, junk = counts
     n_var = SuperCombinatorialBPE.N_VAR
@@ -289,7 +289,7 @@ def main():
     ap.add_argument("--procs", type=int, default=os.cpu_count())
     ap.add_argument("--vmax", type=int, default=0)
     ap.add_argument("--rules", default="digits",
-                    help="stage-2 rules for the super variants (cap4,colon,whole,digits); 'none' for none")
+                    help="stage-2 rules for the super variants (whole,digits); 'none' for none")
     a = ap.parse_args()
     global VMAX
     VMAX = a.vmax
@@ -298,9 +298,11 @@ def main():
     methods = a.methods.split(",")
     if a.step == "count":
         os.makedirs(os.path.join(DATA, "counts"), exist_ok=True)
-        for mode in ("bpe", "cbpe"):
-            if not os.path.exists(cnt(a.tag, mode, rules) + ".words.str"):
-                run([BIN, "count", mode, a.text, cnt(a.tag, mode, rules)], stage2_env(rules))
+        # plain counts always (BPE and restricted CBPE use them), digits counts too when that rule is on
+        for r in {(), rules if "digits" in rules else ()}:
+            for mode in ("bpe", "cbpe"):
+                if not os.path.exists(cnt(a.tag, mode, r) + ".words.str"):
+                    run([BIN, "count", mode, a.text, cnt(a.tag, mode, r)], stage2_env(r))
     elif a.step == "pass1":  # shared state for parallel per-size training runs
         train_bpe(a.tag, sizes)
         pass1(a.tag, "cbpe", cbpe_counts(a.tag, True), 3, max(sizes))
