@@ -1,0 +1,15 @@
+[package]
+name = "super_bpe"
+version = "0.1.0"
+edition = "2021"
+description = "Counting and SuperBPE-style stage-2 (cross-word) merge loop for standard BPE and Combinatorial BPE"
+
+[dependencies]
+regex = "1"
+fancy-regex = "0.13"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
