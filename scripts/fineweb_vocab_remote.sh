@@ -51,7 +51,8 @@ printf '%s\n' "${jobs[@]}" | xargs -P "$P" -L 1 bash -c '
   m=$0; f=$1; V=$2; r=${3:-}
   L=logs/${m}_${f}_${r//,/-}_${V}.log
   python experiments/fineweb_vocab.py train --tag full --sizes $V --vmax '"$VMAX"' --methods $m --f $f --rules "${r:-digits}" > $L 2>&1
-  echo "[$(date +%H:%M:%S)] done $m f=$f rules=$r V=$V rc=$? $(grep -E "V=$V" $L | cut -c1-160)"'
+  rc=$?
+  echo "[$(date +%H:%M:%S)] done $m f=$f rules=$r V=$V rc=$rc $(grep -E "V=$V" $L | cut -c1-160)"'
 
 log "eval"
 python experiments/fineweb_vocab.py eval --tag full --sizes $GRID --methods $BASE 2>&1 | grep "V="

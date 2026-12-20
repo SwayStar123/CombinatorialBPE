@@ -16,6 +16,7 @@ SuperBPE and Super-CBPE switch to stage 2 at t = round(f * V) rows (--f, default
     -> data/fineweb/tok/<tag>/<method>_<V>.json, results/fineweb_vocab_<tag>.json
 """
 import argparse
+import inspect
 import json
 import multiprocessing as mp
 import os
@@ -78,9 +79,29 @@ def run(cmd, env=None):
 
 
 # ------------------------------------------------------------------------------------- train
+def settings():
+    """what every cached file in a tokenizer directory depends on (pass-1 counts, trained tokenizers)"""
+    affix = {k: v.default for k, v in inspect.signature(CombinatorialBPE.candidates).parameters.items()
+             if k != "counts"}  # follows the library defaults (e.g. the affix cap) when they change
+    return {"min_char_freq": MIN_CHAR_FREQ, **affix}
+
+
 def tokdir(tag):
+    """the tokenizer directory of a tag, stamped with settings(); cached pass-1 files and tokenizers are
+    reused only while the stamp matches, so a settings change never mixes old and new files"""
     d = os.path.join(DATA, "tok", tag)
     os.makedirs(d, exist_ok=True)
+    stamp = os.path.join(d, "settings.json")
+    if os.path.exists(stamp):
+        old = json.load(open(stamp))
+        if old != settings():
+            sys.exit(f"{d} was built with {old}, not {settings()}: move it away to rebuild")
+    elif any(n.endswith(".json") for n in os.listdir(d)):
+        sys.exit(f"{d} has tokenizers but no settings.json (built before settings were recorded): "
+                 "move it away to rebuild")
+    else:
+        json.dump(settings(), open(stamp + f".{os.getpid()}", "w"))
+        os.replace(stamp + f".{os.getpid()}", stamp)
     return d
 
 
