@@ -1,8 +1,8 @@
 """Fit and plot the FineWeb-Edu vocabulary-scaling results of experiments/fineweb_vocab.py.
 
 Fits rho(V) = rho_inf - c * (V - V0 + v_s)^(-kappa) per tokenizer (V0 = rows that are not learned
-merges or affixes: 256 bytes + alphabet + variations + EOS; v_s >= 0 fitted), and finds, for every
-standard-BPE size, how many rows each tokenizer needs for the same bytes per token.
+merges or affixes: 256 bytes + alphabet + variations + EOS; v_s >= 0 fitted), and the bytes per token
+each tokenizer gains per doubling of V between measured sizes.
 
     python experiments/fineweb_plot.py [--tag full]
     -> figures/fineweb_vocab.svg, results/fineweb_vocab_<tag>_fit.json
@@ -15,7 +15,7 @@ import textwrap
 
 import matplotlib
 import numpy as np
-from scipy.optimize import brentq, curve_fit
+from scipy.optimize import curve_fit
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -70,15 +70,6 @@ def fit(Vs, rho, V0):
     p = best[0]
     return {"rho_inf": p[0], "c": p[1], "kappa": p[2], "v_s": p[3], "V0": V0,
             "rmse": float(np.sqrt(best[1] / len(Vs)))}
-
-
-def rows_for(target, Vs, rho):
-    """rows at which a tokenizer reaches `target` bytes/token, interpolating log V linearly between
-    measured sizes; None outside the measured range"""
-    if target < rho[0] or target > rho[-1]:
-        return None
-    lv = np.log(Vs)
-    return float(np.exp(brentq(lambda x: np.interp(x, lv, rho) - target, lv[0], lv[-1])))
 
 
 def main():
@@ -157,42 +148,33 @@ def main():
                  fontsize=12, color=INK, fontweight="bold")
     ax.legend(frameon=False, loc="upper left", fontsize=10)
 
-    # B: rows needed to match standard BPE's compression
-    bVs, brho = curves["bpe"]
-    out_ratio = {}
+    # B: bytes per token gained per doubling of V (between consecutive measured sizes, drawn at
+    # their geometric mean): near 0 = plateaued, flat and positive = still climbing
+    per_doubling, ends = {}, []
     for name in order:
-        if name == "bpe":
-            continue
         Vs, rho = curves[name]
-        xs, ys = [], []
-        for V, r in zip(bVs, brho):
-            need = rows_for(r, Vs, rho)
-            if need is not None:
-                xs.append(V)
-                ys.append(V / need)
-        out_ratio[name] = dict(zip(map(int, xs), ys))
-        if xs and name in MAIN:
-            lab, col = style(name)
-            bx.plot(xs, ys, "o-", color=col, lw=2, ms=5, label=lab)
-            for x, y in zip(xs, ys):
-                if x in (65536, xs[-1]):
-                    bx.annotate(f"{y:.0f}×" if y >= 10 else f"{y:.1f}×", (x, y), xytext=(0, 7),
-                                textcoords="offset points", ha="center", color=col, fontsize=9, fontweight="bold")
-    bx.axhline(1, color=INK3, lw=1)
+        xs = np.sqrt(Vs[1:] * Vs[:-1])
+        ys = np.diff(rho) / np.log2(Vs[1:] / Vs[:-1])
+        per_doubling[name] = {f"{int(a)}-{int(b)}": float(y) for a, b, y in zip(Vs[:-1], Vs[1:], ys)}
+        lab, col = style(name)
+        bx.plot(xs, ys, "o-", color=col, lw=2, ms=5, label=lab)
+        ends.append([ys[-1], ys[-1], xs[-1], col])
+    ends.sort()
+    for i in range(1, len(ends)):  # keep the end labels apart
+        ends[i][1] = max(ends[i][1], ends[i - 1][1] + 0.045)
+    for y, ly, x, col in ends:
+        bx.annotate(f"{y:+.2f}", (x, ly), xytext=(6, 0), textcoords="offset points", va="center",
+                    color=col, fontsize=9, fontweight="bold")
+    bx.axhline(0, color=INK3, lw=1)
+    bVs = curves["bpe"][0]
     xfmt(bx, [t for t in ticks if bVs.min() <= t <= bVs.max()])
-    bx.set_yscale("log", base=2)
-    yt = [1, 2, 4, 8, 16, 32, 64, 128, 256]
-    top = max((max(v.values()) for v in out_ratio.values() if v), default=4) * 1.6
-    yt = [y for y in yt if y <= top]
-    bx.yaxis.set_major_locator(FixedLocator(yt))
-    bx.yaxis.set_minor_locator(NullLocator())
-    bx.set_yticklabels([f"{y}×" for y in yt])
-    bx.set_ylim(0.8, top)
-    bx.set_xlabel("standard BPE vocabulary size")
-    bx.set_ylabel("× fewer rows for the same bytes per token")
-    bx.set_title("B   Rows needed to match standard BPE", loc="left", fontsize=12, color=INK, fontweight="bold")
+    bx.set_xlim(bVs.min() * 0.85, bVs.max() * 1.35)
+    bx.set_xlabel("vocabulary size V")
+    bx.set_ylabel("bytes per token gained per doubling of V")
+    bx.set_title("B   Gain per doubling of V", loc="left", fontsize=12, color=INK, fontweight="bold")
 
     # C: gain over standard BPE at the same V
+    bVs, brho = curves["bpe"]
     bmap = dict(zip(bVs, brho))
     for name in order:
         if name == "bpe":
@@ -219,18 +201,17 @@ def main():
              f"{docs['docs']:,} documents of the last shard ({docs['bytes']:,} bytes) with one EOS token per document. "
              "V counts every embedding row (Combinatorial: variations + prefixes + cores + suffixes) plus EOS. "
              "Super variants learn cross-word merges after t = 0.9·V rows; numbers may join "
-             "cross-word phrases. "
-             "B interpolates between measured sizes.", 215),
+             "cross-word phrases. B: change in bytes per token between consecutive sizes, drawn between them.", 215),
              fontsize=8.5, color=INK2, va="bottom")
     fig.subplots_adjust(left=0.06, right=0.97, top=0.93, bottom=0.115)
     fig.savefig(os.path.join(ROOT, "figures", f"{a.out}.svg"))
-    json.dump({"fits": fits, "rows_ratio_vs_bpe": out_ratio},
+    json.dump({"fits": fits, "gain_per_doubling": per_doubling},
               open(os.path.join(ROOT, "results", f"fineweb_vocab_{a.tag}_fit.json"), "w"), indent=1)
     for n, p in fits.items():
         print(f"{n:22} rho_inf {p['rho_inf']:.3f}  kappa {p['kappa']:.3f}  c {p['c']:.3g}  v_s {p['v_s']:.0f}  "
               f"V0 {p['V0']}  rmse {p['rmse']:.4f}")
-    for n, r in out_ratio.items():
-        print(n, {k: round(v, 2) for k, v in r.items()})
+    for n, r in per_doubling.items():
+        print(n, {k: round(v, 3) for k, v in r.items()})
 
 
 if __name__ == "__main__":

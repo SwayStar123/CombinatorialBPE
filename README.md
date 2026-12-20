@@ -208,13 +208,18 @@ t = 0.9V.
 What the run shows:
 
 - **Single-word vocabularies plateau.** Fitting ρ(V) = ρ∞ − c·(V − V0 + v_s)^−κ gives BPE ρ∞ = 5.08,
-  κ = 0.81 and Combinatorial BPE ρ∞ = 5.98, κ = 1.25. Combinatorial BPE stays about 19% above BPE at
-  large V and reaches BPE's 1M-row compression with about 84× fewer rows.
+  κ = 0.81 and Combinatorial BPE ρ∞ = 5.98, κ = 1.25. Both gain under 0.04 bytes per token per
+  doubling of V above 256k (panel B). Combinatorial BPE stays about 19% above BPE at large V, and from
+  16k on it compresses better than BPE's fitted ceiling, so no BPE size matches it.
 - **Cross-word vocabularies do not plateau by 1M.** SuperBPE and Super Combinatorial BPE still gain
-  about 0.4 bytes per token for every doubling of V between 128k and 1M. Their fitted ρ∞ is an
-  extrapolation, so the figure shows the slope instead.
+  0.41 and 0.47 bytes per token for every doubling of V between 512k and 1M, and their gain per
+  doubling has stopped falling since 128k. Their fitted ρ∞ is an extrapolation, so panel A shows the
+  slope instead.
 - **Super Combinatorial BPE compresses best at every V.** It beats SuperBPE by 18 to 36%, and BPE
-  by 36 to 79%. It reaches BPE's compression with 3.4× fewer rows at 16k, 9.1× at 64k and 124× at 1M.
+  by 36 to 79%. Where BPE is still improving, it reaches BPE's compression with 3.4× fewer rows at
+  16k and 9.1× fewer at 64k. From 16k on (5.98 bytes per token) it is above BPE's fitted ceiling of
+  5.08, so no BPE size matches it. Row ratios at larger V mostly measure how flat BPE's curve is,
+  so they are not reported.
 - **The gains come from multi-word tokens.** These are compression numbers, not language-model
   results; SuperBPE showed that multi-word tokens can help or hurt depending on the model and task.
 
